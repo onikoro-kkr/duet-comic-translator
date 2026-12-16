@@ -46,5 +46,10 @@ contextBridge.exposeInMainWorld('duetNative', {
   onUpdateStatus: cb => ipcRenderer.on('update-status', (_e, info) => cb(info)),
   installUpdate: () => ipcRenderer.invoke('update-install'),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
+  modelsStatus: () => ipcRenderer.invoke('models-status'),
+  modelsDownload: groups => ipcRenderer.invoke('models-download', groups),
+  modelsCancel: () => ipcRenderer.invoke('models-cancel'),
+  modelsFolder: () => ipcRenderer.invoke('models-folder'),
+  onModelsProgress: cb => { const f = (_e, i) => cb(i); ipcRenderer.on('models-progress', f); return () => ipcRenderer.off('models-progress', f); },
   version: (() => { try { return ipcRenderer.sendSync('app-version'); } catch { return ''; } })(),
 });

@@ -24,9 +24,69 @@ function startWorker(){
   };
 }
 const explain = e => /MODELS_MISSING/.test(String(e?.message))
-  ? new Error(L('만화 인식 모델 파일이 없습니다. 프로그램 폴더에서 「node scripts/fetch-manga-models.js」를 한 번 실행해 주세요. (app/vendor/manga, 약 560MB)',
-               'The manga OCR models are missing. Run "node scripts/fetch-manga-models.js" once in the program folder. (app/vendor/manga, about 560MB)'))
+  ? new Error(L('만화 모델 파일이 없거나 손상되었습니다. 다시 받아 주세요.', 'The comic models are missing or damaged. Please download them again.'))
   : e;
+const mb = n => Math.round(n / 1048576) + 'MB';
+
+// ---------- 모델 받기 ----------
+// groups: ['ocr'] (말풍선 찾기·글자 읽기) / ['ocr', 'erase'] (+ 글자 지우기). 다 있으면 바로 주소를 돌려주고,
+// 없으면 받을지 묻는 창을 띄워 받은 뒤 돌려준다. 받지 않고 닫으면 null.
+const asking = new Map();       // 같은 모델을 묻는 창이 겹쳐 뜨지 않도록
+function ensureModels(groups, why){
+  const k = groups.join('+');
+  if (!asking.has(k)) asking.set(k, askModels(groups, why).finally(() => asking.delete(k)));
+  return asking.get(k);
+}
+async function askModels(groups, why){
+  const N = NS._api()?.Native;
+  if (!N?.modelsStatus) return {};                           // 브라우저판: app/vendor/manga 에서 읽는다
+  let st = await N.modelsStatus();
+  const urls = () => Object.assign({}, ...groups.map(g => st[g]?.urls || {}));
+  if (groups.every(g => st[g]?.ready)) return urls();
+  const { modal, esc } = NS._api();
+  const need = groups.filter(g => !st[g]?.ready), size = need.reduce((n, g) => n + st[g].size - st[g].have, 0);
+  const names = { ocr: L('말풍선 찾기·글자 읽기', 'bubble detection & reading'), erase: L('글자 지우기', 'text erasing') };
+  return new Promise(resolve => {
+    let ok = false, busy = false, off = null;
+    const m = modal({
+      title: L('만화 모델 받기', 'Download comic models'),
+      body: `<p style="margin:0 0 10px;line-height:1.7;color:var(--ink2)">${esc(why || '')}</p>
+        <p style="margin:0 0 12px;line-height:1.7;color:var(--ink2)">${L('필요한 모델', 'Needed')}: <b>${need.map(g => names[g]).join(' · ')}</b> — ${L('약', 'about')} <b>${mb(size)}</b>.<br>
+        ${L('한 번만 받으면 됩니다. 받은 뒤에는 인터넷 없이 이 PC 안에서만 돌아갑니다.', 'This is a one-time download. Afterwards everything runs offline on this PC.')}</p>
+        <div class="progress-bar" style="height:6px"><span class="p3" id="mdBar" style="width:0%"></span></div>
+        <p id="mdTxt" style="margin:8px 0 0;font-size:12.5px;color:var(--ink3)">${L('받다가 끊겨도 다음에 이어 받습니다.', 'If interrupted, it resumes next time.')}</p>`,
+      foot: `<button class="btn line" data-close>${L('나중에', 'Later')}</button><button class="btn primary" id="mdGo">${L('받기', 'Download')} (${mb(size)})</button>`,
+      onMount: (el, close) => {
+        const bar = el.querySelector('#mdBar'), txt = el.querySelector('#mdTxt'), go = el.querySelector('#mdGo');
+        go.onclick = async () => {
+          if (busy) return; busy = true; go.disabled = true; go.textContent = L('받는 중…', 'Downloading…');
+          let t0 = performance.now();
+          off = N.onModelsProgress(i => {
+            if (i.state === 'downloading' || i.state === 'verifying') {
+              bar.style.width = (i.got / i.total * 100).toFixed(1) + '%';
+              const sp = i.got / Math.max(1, (performance.now() - t0) / 1000);
+              txt.textContent = i.state === 'verifying' ? L('받은 파일을 확인하는 중…', 'Checking the downloaded file…')
+                : `${mb(i.got)} / ${mb(i.total)} · ${(sp / 1048576).toFixed(1)}MB/s${sp > 0 ? ` · ${L('남은 시간 약', 'about')} ${Math.ceil((i.total - i.got) / sp / 60)}${L('분', ' min left')}` : ''}`;
+            }
+          });
+          const r = await N.modelsDownload(need);
+          off?.(); off = null; busy = false;
+          if (r.ok) { st = r.status; ok = true; close(); return; }
+          go.disabled = false; go.textContent = L('다시 받기 (이어서)', 'Retry (resume)');
+          txt.textContent = r.error === 'cancelled' ? L('멈췄습니다. 다시 받기를 누르면 이어 받습니다.', 'Stopped. Retry to resume.')
+            : L('받지 못했습니다: ', 'Download failed: ') + r.error + L(' — 인터넷 연결을 확인한 뒤 다시 받기를 눌러 주세요.', ' — check the connection and retry.');
+          txt.style.color = 'var(--red)';
+        };
+      },
+    });
+    const obs = new MutationObserver(() => {
+      if (document.body.contains(m.el)) return;
+      obs.disconnect(); if (busy) N.modelsCancel(); off?.();
+      resolve(ok ? urls() : null);
+    });
+    obs.observe(document.body, { childList: true });
+  });
+}
 
 // 읽는 순서: 먼저 칸 순서(작업자가 쪽 그림의 흰 여백으로 나눈 것)대로 묶고, 한 칸 안에서는 덩어리들을
 // 빈 띠로 나눠 간다 — 가로로 갈라지면 위 → 아래, 아니면 세로로 갈라 읽는 방향대로(일본 만화는 오른쪽 → 왼쪽).
@@ -67,10 +127,12 @@ async function recognize(src, opts){
   const code = useTess ? NS._tess.codes[opts.lang]?.[0] : null;
   if (useTess && !code) throw new Error(L('이 언어는 글자 인식을 지원하지 않습니다.', 'OCR is not available for this language.'));
   const spaceless = /^(ja|zh)/.test(opts.lang);
+  const urls = opts.urls || await ensureModels(['ocr'], L('만화(말풍선) 방식으로 읽으려면 모델이 필요합니다.', 'Comic mode needs the comic models.'));
+  if (!urls) throw new Error('CANCELLED');
   const w = startWorker(); let tess = null, ep = '';
   try {
     opts.onProgress?.(0, opts.pages.length, 'init');
-    try { ({ ep } = await w.call('init')); } catch (e) { throw explain(e); }
+    try { ({ ep } = await w.call('init', { need: { ocr: !useTess }, urls })); } catch (e) { throw explain(e); }
     if (useTess) { tess = await NS._tess.makeWorker(code); await tess.setParameters({ tessedit_pageseg_mode: '6' }); }
     const out = [];
     opts.onProgress?.(0, opts.pages.length, 'ocr', ep);
@@ -116,5 +178,23 @@ function toProject(pages){
   return { text: segs.map(x => x.s).join('\n'), segs, lines, chars, conf: chars ? confSum / chars * 100 : 0 };
 }
 
-NS.Manga = { recognize, toProject, order };
+// ---------- 글자 지우기 (뷰어가 쓴다) ----------
+// 작업자 하나를 띄워 두고 쪽마다 차례로 지운다. boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]
+let eraser = null;
+async function erasePage(canvas, boxes, urls){
+  if (!eraser) {
+    const w = startWorker();
+    eraser = { w, ready: w.call('init', { need: { erase: true }, urls }).catch(e => { eraser = null; w.stop(); throw explain(e); }), chain: Promise.resolve() };
+  }
+  const e = eraser; await e.ready;
+  const job = e.chain.then(async () => {
+    const bm = await createImageBitmap(canvas);
+    return e.w.call('erase', { bitmap: bm, boxes }, [bm]);
+  });
+  e.chain = job.catch(() => {});
+  return job;
+}
+function stopEraser(){ eraser?.w.stop(); eraser = null; }
+
+NS.Manga = { recognize, toProject, order, ensureModels, erasePage, stopEraser };
 })();

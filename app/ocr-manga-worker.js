@@ -12,40 +12,51 @@ const V = new URL('vendor/', self.location.href).href;
 const DET = 1024, REC = 224;            // 검출기·인식기의 입력 크기
 const CONF = 0.4, NMS = 0.35;           // comic-text-detector 원본의 기본값
 const MAX_TOKENS = 160;
-let det = null, enc = null, dec = null, vocab = null, ep = '';
+let det = null, enc = null, dec = null, lama = null, vocab = null, ep = '', URLS = {};
 
+// 모델 파일 주소: 프로그램이 사용자 폴더에 받아 둔 것 (없으면 개발용 app/vendor/manga)
+const urlOf = file => URLS[file] || V + 'manga/' + file;
 async function create(file, provider){
-  return self.ort.InferenceSession.create(V + 'manga/' + file, { executionProviders: [provider], graphOptimizationLevel: 'all' });
+  return self.ort.InferenceSession.create(urlOf(file), { executionProviders: [provider], graphOptimizationLevel: 'all' });
 }
-async function init(){
-  if (det) return { ep };
-  let txt;
-  try { txt = await (await fetch(V + 'manga/manga-ocr-vocab.txt')).text(); } catch { txt = ''; }
-  if (!txt) throw new Error('MODELS_MISSING');
-  vocab = txt.split(/\r?\n/);
+function loadOrt(){
+  if (self.ort) return self.ort;
   importScripts(V + 'ort/ort.webgpu.min.js');
   const ort = self.ort;
-  ort.env.wasm.wasmPaths = V + 'ort/'; ort.env.wasm.numThreads = 1; ort.env.logLevel = 'error';
+  // 여러 코어로 계산 (프로그램이 SharedArrayBuffer 를 켜 둔다). 안 되면 한 줄로
+  const cores = self.navigator.hardwareConcurrency || 2;
+  ort.env.wasm.wasmPaths = V + 'ort/'; ort.env.wasm.numThreads = typeof SharedArrayBuffer === 'function' ? Math.max(1, Math.min(8, cores - 1)) : 1; ort.env.logLevel = 'error';
+  return ort;
+}
+// need: { ocr: 글자 읽기 모델까지, erase: 지우기 모델까지 }. 검출기는 늘 쓴다
+async function init(need = { ocr: true }, urls){
+  if (urls) URLS = urls;
+  if (need.ocr && !vocab) {
+    let txt; try { txt = await (await fetch(urlOf('manga-ocr-vocab.txt'))).text(); } catch { txt = ''; }
+    if (!txt) throw new Error('MODELS_MISSING');
+    vocab = txt.split(/\r?\n/);
+  }
+  loadOrt();
+  const want = [['det', 'comic-text-detector.onnx', true], ['enc', 'manga-ocr-encoder.onnx', need.ocr], ['dec', 'manga-ocr-decoder.onnx', need.ocr], ['lama', 'lama-manga.onnx', need.erase]];
+  const S = { det, enc, dec, lama };
   let gpu = false;
-  try { gpu = !!(self.navigator.gpu && await self.navigator.gpu.requestAdapter()); } catch {}
+  if (!ep) try { gpu = !!(self.navigator.gpu && await self.navigator.gpu.requestAdapter()); } catch {}
   let last = null;
-  for (const p of gpu ? ['webgpu', 'wasm'] : ['wasm']) {
+  for (const p of ep ? [ep] : gpu ? ['webgpu', 'wasm'] : ['wasm']) {
+    const made = [];
     try {
-      det = await create('comic-text-detector.onnx', p);
-      enc = await create('manga-ocr-encoder.onnx', p);
-      dec = await create('manga-ocr-decoder.onnx', p);
-      ep = p; return { ep };
+      for (const [k, file, on] of want) if (on && !S[k]) { S[k] = await create(file, p); made.push(k); }
+      ({ det, enc, dec, lama } = S); ep = p; return { ep };
     } catch (e) {
       last = e;
-      for (const s of [det, enc, dec]) { try { await s?.release(); } catch {} }
-      det = enc = dec = null;
+      for (const k of made) { try { await S[k]?.release(); } catch {} S[k] = null; }
     }
   }
-  throw new Error(/fetch|load|not found|ERR_FILE|404/i.test(String(last)) ? 'MODELS_MISSING' : String(last?.message || last));
+  throw new Error(/fetch|load|not found|ERR_FILE|404|no such file/i.test(String(last)) ? 'MODELS_MISSING' : String(last?.message || last));
 }
 
 // 쪽 그림 → 글자 덩어리 상자들 (쪽 그림의 픽셀 좌표)
-async function detect(bm, wantMask, rtl){
+async function detect(bm, wantMask, rtl, grow = 5){
   const ort = self.ort, N = DET;
   const sc = Math.min(N / bm.width, N / bm.height), w = Math.round(bm.width * sc), h = Math.round(bm.height * sc);
   const c = new OffscreenCanvas(N, N), x = c.getContext('2d', { willReadFrequently: true });
@@ -61,7 +72,7 @@ async function detect(bm, wantMask, rtl){
     const conf = d[o + 4] * cs; if (conf < CONF) continue;
     boxes.push({ x0: (d[o] - d[o + 2] / 2) / sc, y0: (d[o + 1] - d[o + 3] / 2) / sc, x1: (d[o] + d[o + 2] / 2) / sc, y1: (d[o + 1] + d[o + 3] / 2) / sc, conf, cls });
   }
-  const mask = wantMask ? dilate((out.seg || out[det.outputNames[1]]).data, N, 5) : null;
+  const mask = wantMask ? dilate((out.seg || out[det.outputNames[1]]).data, N, grow) : null;
   for (const s of Object.values(out)) { try { s.dispose?.(); } catch {} }
   boxes.sort((a, b) => b.conf - a.conf);
   const area = b => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
@@ -168,10 +179,91 @@ async function read(bm, b){
   return { text, conf: ids.length > 1 ? Math.exp(logp / (ids.length - 1)) : 0 };
 }
 
+// ---------- 글자 지우기 ----------
+// boxes: 지울 글자 덩어리들 (쪽 그림의 픽셀 좌표 [x0, y0, x1, y1]). 검출기의 글자 지도 가운데 이 상자 안의 것만 지운다.
+// 덩어리 둘레가 한 가지 색(흰 말풍선 등)이면 그 색으로 바로 채우고, 그림 위의 글자만 지우기 모델(LaMa)로 메운다.
+const LAMA = 512;
+async function erase(bm, boxes){
+  const t0 = Date.now(), W = bm.width, H = bm.height;
+  const { mask: seg, sc } = await detect(bm, true, false, 3);
+  const pc = new OffscreenCanvas(W, H), px = pc.getContext('2d', { willReadFrequently: true });
+  px.drawImage(bm, 0, 0);
+  const img = px.getImageData(0, 0, W, H), d = img.data, N = DET;
+  const M = new Uint8Array(W * H);
+  const lum = o => d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114;
+  let flat = 0, ai = 0;
+  for (const bx of boxes) {
+    const bw = bx[2] - bx[0], bh = bx[3] - bx[1], g = Math.round(Math.max(bw, bh) * 0.03) + 2;
+    const x0 = Math.max(0, Math.floor(bx[0] - g)), y0 = Math.max(0, Math.floor(bx[1] - g)), x1 = Math.min(W, Math.ceil(bx[2] + g)), y1 = Math.min(H, Math.ceil(bx[3] + g));
+    if (x1 - x0 < 4 || y1 - y0 < 4) continue;
+    // 1) 이 상자 안의 글자 자리
+    let n = 0;
+    for (let y = y0; y < y1; y++) { const my = Math.min(N - 1, (y * sc) | 0) * N; for (let x = x0; x < x1; x++) if (seg[my + Math.min(N - 1, (x * sc) | 0)]) { M[y * W + x] = 1; n++; } }
+    if (n < (x1 - x0) * (y1 - y0) * 0.01) {        // 검출기가 놓친 덩어리: 상자 안에서 바탕과 다른(진한) 획을 글자로 본다
+      const hist = new Uint32Array(256); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[lum((y * W + x) * 4) | 0]++;
+      let acc = 0, half = (x1 - x0) * (y1 - y0) / 2, bg = 255; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= half) { bg = v; break; } }
+      const r = Math.max(2, Math.round(Math.min(bw, bh) * 0.02));
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (Math.abs(lum((y * W + x) * 4) - bg) > 60)
+        for (let yy = Math.max(y0, y - r); yy < Math.min(y1, y + r + 1); yy++) for (let xx = Math.max(x0, x - r); xx < Math.min(x1, x + r + 1); xx++) M[yy * W + xx] = 1;
+    }
+    // 2) 글자 자리 바로 바깥 띠의 색이 고른지
+    const ring = Math.max(3, Math.round(Math.min(bw, bh) * 0.04));
+    let cnt = 0, s0 = 0, s1 = 0, s2 = 0, sl = 0, sll = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = y * W + x; if (M[i]) continue;
+      let near = false;
+      for (let k = 1; k <= ring && !near; k++) near = (x - k >= x0 && M[i - k]) || (x + k < x1 && M[i + k]) || (y - k >= y0 && M[i - k * W]) || (y + k < y1 && M[i + k * W]);
+      if (!near) continue;
+      const o = i * 4, l = lum(o); cnt++; s0 += d[o]; s1 += d[o + 1]; s2 += d[o + 2]; sl += l; sll += l * l;
+    }
+    if (!cnt) continue;
+    const sd = Math.sqrt(Math.max(0, sll / cnt - (sl / cnt) ** 2));
+    if (sd < 9 || !lama) {
+      // 고른 바탕(또는 지우기 모델이 없을 때): 둘레의 평균 색으로 채운다
+      const c0 = s0 / cnt, c1 = s1 / cnt, c2 = s2 / cnt;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (M[i]) { const o = i * 4; d[o] = c0; d[o + 1] = c1; d[o + 2] = c2; } }
+      flat++; continue;
+    }
+    // 3) 그림 위의 글자: 둘레를 넉넉히 넣은 정사각형을 512 로 줄여 LaMa 에 넣고, 글자 자리만 바꿔 넣는다
+    ai++;
+    let S = Math.round(Math.max(x1 - x0, y1 - y0) * 1.6 + 32); S = Math.min(S, Math.max(W, H));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const sx = Math.round(Math.min(Math.max(0, cx - S / 2), Math.max(0, W - S))), sy = Math.round(Math.min(Math.max(0, cy - S / 2), Math.max(0, H - S)));
+    const sw = Math.min(S, W - sx), sh = Math.min(S, H - sy);
+    px.putImageData(img, 0, 0, sx, sy, sw, sh);
+    const c = new OffscreenCanvas(LAMA, LAMA), cx2 = c.getContext('2d', { willReadFrequently: true });
+    cx2.imageSmoothingQuality = 'high'; cx2.drawImage(pc, sx, sy, sw, sh, 0, 0, LAMA, LAMA);
+    const p = cx2.getImageData(0, 0, LAMA, LAMA).data, nn = LAMA * LAMA, f = new Float32Array(3 * nn), m = new Float32Array(nn);
+    for (let i = 0; i < nn; i++) {
+      f[i] = p[i * 4] / 255; f[nn + i] = p[i * 4 + 1] / 255; f[2 * nn + i] = p[i * 4 + 2] / 255;
+      const X = sx + ((i % LAMA) + 0.5) * sw / LAMA, Y = sy + (((i / LAMA) | 0) + 0.5) * sh / LAMA;
+      m[i] = M[(Y | 0) * W + (X | 0)] ? 1 : 0;
+    }
+    const ort = self.ort;
+    const out = await lama.run({ [lama.inputNames[0]]: new ort.Tensor('float32', f, [1, 3, LAMA, LAMA]), [lama.inputNames[1]]: new ort.Tensor('float32', m, [1, 1, LAMA, LAMA]) });
+    const o = out[lama.outputNames[0]].data, k255 = o.length && Math.max(o[0], o[nn], o[nn * 2]) > 2 ? 1 : 255;
+    const oi = cx2.createImageData(LAMA, LAMA);
+    for (let i = 0; i < nn; i++) { oi.data[i * 4] = o[i] * k255; oi.data[i * 4 + 1] = o[nn + i] * k255; oi.data[i * 4 + 2] = o[2 * nn + i] * k255; oi.data[i * 4 + 3] = 255; }
+    for (const t of Object.values(out)) { try { t.dispose?.(); } catch {} }
+    cx2.putImageData(oi, 0, 0);
+    const back = new OffscreenCanvas(sw, sh), bx2 = back.getContext('2d', { willReadFrequently: true });
+    bx2.imageSmoothingQuality = 'high'; bx2.drawImage(c, 0, 0, LAMA, LAMA, 0, 0, sw, sh);
+    const r = bx2.getImageData(0, 0, sw, sh).data;
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const i = (sy + y) * W + sx + x; if (M[i]) { const a = i * 4, b = (y * sw + x) * 4; d[a] = r[b]; d[a + 1] = r[b + 1]; d[a + 2] = r[b + 2]; } }
+  }
+  px.putImageData(img, 0, 0);
+  return { bitmap: pc.transferToImageBitmap(), flat, ai, ms: Date.now() - t0 };
+}
+
 self.onmessage = async ev => {
-  const { id, op, bitmap, wantText, rtl } = ev.data;
+  const { id, op, bitmap, wantText, rtl, need, urls, boxes } = ev.data;
   try {
-    if (op === 'init') return self.postMessage({ id, ok: true, result: await init() });
+    if (op === 'init') return self.postMessage({ id, ok: true, result: await init(need, urls) });
+    if (op === 'erase') {
+      const r = await erase(bitmap, boxes);
+      bitmap.close?.();
+      return self.postMessage({ id, ok: true, result: { ...r, ep } }, [r.bitmap]);
+    }
     if (op === 'page') {
       const { blocks, mask, sc, panels } = await detect(bitmap, !wantText, !!rtl);
       const transfer = [];

@@ -3,6 +3,9 @@ const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu, safeStorage } = r
 const path = require('path');
 const fs = require('fs/promises');
 
+// 만화 인식·지우기 모델이 CPU 코어 여러 개로 계산하도록 (ONNX Runtime 의 다중 스레드)
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+
 let win = null;
 let pendingOpen = null; // 더블클릭으로 연 .duet 파일 경로
 let canClose = false;   // true면 저장 확인 없이 창을 닫는다 (렌더러가 저장을 마친 뒤)
@@ -96,6 +99,79 @@ ipcMain.handle('update-install', () => {
   return true;
 });
 app.on('window-all-closed', () => app.quit());
+
+// ---- 만화 모델 (처음 쓸 때 프로그램 안에서 한 번 받는다) ----
+// 사용자 폴더(%APPDATA%\Duet Comic Translator\models)에 받는다. 개발할 때는 app/vendor/manga 에 있으면 그것을 쓴다.
+// 받다가 끊겨도 다음에 이어 받고, 크기와 SHA-256 이 맞을 때만 쓴다.
+const MODELS = require('./models.js');
+const { pathToFileURL } = require('url');
+const crypto = require('crypto');
+const modelDir = () => path.join(app.getPath('userData'), 'models');
+const devDir = path.join(__dirname, 'app', 'vendor', 'manga');
+const sizeOf = p => { try { return fss.statSync(p).size; } catch { return -1; } };
+function modelFile(f){
+  for (const d of [devDir, modelDir()]) { const p = path.join(d, f.as); if (sizeOf(p) === f.size) return p; }
+  return null;
+}
+function modelStatus(){
+  const groups = {};
+  for (const f of MODELS.FILES) {
+    const g = groups[f.group] ||= { ready: true, size: 0, have: 0, urls: {} };
+    const p = modelFile(f);
+    g.size += f.size;
+    if (p) { g.have += f.size; g.urls[f.as] = pathToFileURL(p).href; }
+    else { g.ready = false; g.have += Math.max(0, sizeOf(path.join(modelDir(), f.as + '.part'))); }
+  }
+  return groups;
+}
+ipcMain.handle('models-status', () => modelStatus());
+let modelJob = null;
+const hashFile = p => new Promise((res, rej) => { const h = crypto.createHash('sha256'); fss.createReadStream(p).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); });
+ipcMain.handle('models-download', async (e, groups) => {
+  if (modelJob) return { error: 'busy' };
+  const files = MODELS.FILES.filter(f => groups.includes(f.group) && !modelFile(f));
+  const total = files.reduce((n, f) => n + f.size, 0);
+  const ac = new AbortController(); modelJob = ac;
+  const send = info => { if (!e.sender.isDestroyed()) e.sender.send('models-progress', info); };
+  let done = 0;
+  try {
+    await fs.mkdir(modelDir(), { recursive: true });
+    for (const f of files) {
+      const dst = path.join(modelDir(), f.as), part = dst + '.part';
+      let have = Math.max(0, sizeOf(part));
+      if (have > f.size) { await fs.rm(part, { force: true }); have = 0; }
+      if (have < f.size) {
+        const res = await net.fetch(MODELS.urlOf(f), { headers: have ? { Range: `bytes=${have}-` } : {}, signal: ac.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (have && res.status !== 206) { have = 0; await fs.rm(part, { force: true }); }
+        const out = fss.createWriteStream(part, { flags: have ? 'a' : 'w' });
+        try {
+          const rd = res.body.getReader(); let last = 0;
+          for (;;) {
+            const { done: end, value } = await rd.read(); if (end) break;
+            if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+            have += value.length;
+            const now = Date.now(); if (now - last > 250) { last = now; send({ state: 'downloading', file: f.as, got: done + have, total }); }
+          }
+        } finally { await new Promise(r => out.end(r)); }
+      }
+      if (sizeOf(part) !== f.size) throw new Error(`${f.as}: 크기가 다릅니다. 다시 받기를 누르면 이어 받습니다.`);
+      send({ state: 'verifying', file: f.as, got: done + f.size, total });
+      if (f.sha && await hashFile(part) !== f.sha) { await fs.rm(part, { force: true }); throw new Error(`${f.as}: 파일이 손상되었습니다. 다시 받아 주세요.`); }
+      await fs.rename(part, dst);
+      done += f.size;
+    }
+    send({ state: 'done', got: total, total });
+    return { ok: true, status: modelStatus() };
+  } catch (err) {
+    const msg = ac.signal.aborted ? 'cancelled' : String(err?.message || err);
+    send({ state: 'error', message: msg });
+    return { error: msg };
+  } finally { modelJob = null; }
+});
+ipcMain.handle('models-cancel', () => { modelJob?.abort(); return true; });
+ipcMain.handle('models-folder', () => shell.openPath(modelDir()));
+
 
 // ---- 파일 ----
 // 대화상자 문구: 렌더러가 화면 언어에 맞춰 보내 준다 (기본값은 한국어)

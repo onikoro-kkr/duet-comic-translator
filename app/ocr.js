@@ -447,6 +447,10 @@ async function run(files, kind, src, o){
   const { modal, toast, esc, fmt } = api;
   const signal = { cancelled: false, stop: false };
   const manga = o.mode === 'manga';
+  if (manga && !o.urls) {     // 모델이 없으면 먼저 받는다 (받지 않으면 그만)
+    o.urls = await NS.Manga.ensureModels(['ocr'], L('만화(말풍선) 방식으로 읽으려면 모델이 필요합니다.', 'Comic mode needs the comic models.'));
+    if (!o.urls) { src.close(); return; }
+  }
   let setP = () => {}, finished = false;
   const m = modal({
     title: L('글자 인식 중', 'Recognizing text'),
@@ -479,7 +483,7 @@ async function run(files, kind, src, o){
     r = manga ? await NS.Manga.recognize(src, { ...o, signal, onProgress: (...a) => setP(...a) })
               : await recognizeBook(src, { ...o, signal, onProgress: (...a) => setP(...a) });
   }
-  catch (e) { finished = true; m.close(); if (!signal.cancelled) toast(esc(e?.message || String(e)), 'err', 12000); return; }
+  catch (e) { finished = true; m.close(); if (!signal.cancelled && e?.message !== 'CANCELLED') toast(esc(e?.message || String(e)), 'err', 12000); return; }
   finally { obs.disconnect(); src.close(); }
   finished = true; m.close();
   if (signal.cancelled) return;
