@@ -20,6 +20,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "update-notice.html",
+      "update.js",
       "models.js",
       "app/**/*",
       "!app/vendor/manga/**"
