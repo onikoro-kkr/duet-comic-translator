@@ -758,7 +758,8 @@ function fitOv(o, pw, style, k = 1){
     Object.assign(o.style, { left: g[0] * 100 + '%', top: g[1] * 100 + '%', width: g[2] * 100 + '%', height: g[3] * 100 + '%' });
   }
   const rh = [...o.querySelectorAll('.sv-rh')]; rh.forEach(h => h.remove());
-  try { if (!stl?.z) autoSize(o, k); growToText(o); } finally { o.append(...rh); }
+  // 자동 크기의 위·아래 한계는 쪽 폭에 비례 (쪽 폭 600px 기준): 확대·축소·창 크기·내보내기 어디서나 그림에 대한 글자 크기가 같다
+  try { if (!stl?.z) autoSize(o, pw / 600); growToText(o); } finally { o.append(...rh); }
 }
 // 글자가 칸보다 크면 칸을 글자에 맞춰 넓힌다 (클립 스튜디오의 글상자처럼 글자가 잘리지 않게).
 // 저장된 칸(bx)은 그대로 두고 화면·내보내기에서만 넓히므로, 글자를 줄이면 원래 칸으로 돌아온다
@@ -791,8 +792,8 @@ function growToText(o){
   o.classList.add('grown');
 }
 function autoSize(o, k){
-  const top = Math.min(26 * k, Math.max(10 * k, o.clientHeight * 0.2)), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
-  const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= k; o.style.fontSize = fs + 'px'; } return !over(); };
+  const top = Math.min(26 * k, Math.max(10 * k, o.clientHeight * 0.2)), step = Math.max(0.25, k * 0.5), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
+  const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= step; o.style.fontSize = fs + 'px'; } return !over(); };
   o.style.overflowWrap = 'normal';                       // 먼저 낱말을 쪼개지 않고 맞춰 보고, 안 되면 쪼갠다
   if (!fit(11 * k)) { o.style.overflowWrap = 'anywhere'; fit(8 * k); }
 }
@@ -993,7 +994,7 @@ function restyleEditing(style, fs){
   const E = editing; if (!E) return;
   const layer = $('.sv-layer', el), pw = layer.clientWidth || 800;
   NS.Type.applyCss(E.o, style, pw);
-  if (!style.z) E.o.style.fontSize = fs || Math.round(Math.max(14, pw * 0.028)) + 'px';
+  if (!style.z) E.o.style.fontSize = fs || (pw * 0.028).toFixed(2) + 'px';
 }
 function finishEdit(ok){
   const E = editing; if (!E) return; editing = null;
