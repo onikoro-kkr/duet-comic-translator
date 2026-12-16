@@ -255,9 +255,38 @@ async function erase(bm, boxes){
   return { bitmap: pc.transferToImageBitmap(), flat, ai, ms: Date.now() - t0 };
 }
 
+// ---------- AI 지우개: 붓으로 칠한 곳(mask)을 둘레 그림으로 메운다 ----------
+// bm: 칠한 곳 둘레를 넉넉히 넣어 잘라 낸 그림, mk: 같은 크기의 칠한 자리(알파). 칠한 자리만 바꾼 그림을 돌려준다
+async function fill(bm, mk){
+  if (!lama) throw new Error('erase model not loaded');
+  const W = bm.width, H = bm.height, t0 = Date.now();
+  const c = new OffscreenCanvas(LAMA, LAMA), x = c.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high'; x.drawImage(bm, 0, 0, LAMA, LAMA);
+  const p = x.getImageData(0, 0, LAMA, LAMA).data;
+  const mc = new OffscreenCanvas(LAMA, LAMA), mx = mc.getContext('2d', { willReadFrequently: true });
+  mx.drawImage(mk, 0, 0, LAMA, LAMA);
+  const q = mx.getImageData(0, 0, LAMA, LAMA).data, nn = LAMA * LAMA, f = new Float32Array(3 * nn), m = new Float32Array(nn);
+  for (let i = 0; i < nn; i++) { f[i] = p[i * 4] / 255; f[nn + i] = p[i * 4 + 1] / 255; f[2 * nn + i] = p[i * 4 + 2] / 255; m[i] = q[i * 4 + 3] > 20 ? 1 : 0; }
+  const ort = self.ort;
+  const out = await lama.run({ [lama.inputNames[0]]: new ort.Tensor('float32', f, [1, 3, LAMA, LAMA]), [lama.inputNames[1]]: new ort.Tensor('float32', m, [1, 1, LAMA, LAMA]) });
+  const o = out[lama.outputNames[0]].data, k255 = o.length && Math.max(o[0], o[nn], o[nn * 2]) > 2 ? 1 : 255;
+  const oi = x.createImageData(LAMA, LAMA);
+  for (let i = 0; i < nn; i++) { oi.data[i * 4] = o[i] * k255; oi.data[i * 4 + 1] = o[nn + i] * k255; oi.data[i * 4 + 2] = o[2 * nn + i] * k255; oi.data[i * 4 + 3] = 255; }
+  for (const t of Object.values(out)) { try { t.dispose?.(); } catch {} }
+  x.putImageData(oi, 0, 0);
+  const back = new OffscreenCanvas(W, H), b = back.getContext('2d');
+  b.imageSmoothingQuality = 'high'; b.drawImage(c, 0, 0, W, H);
+  return { bitmap: back.transferToImageBitmap(), ms: Date.now() - t0 };
+}
+
 self.onmessage = async ev => {
-  const { id, op, bitmap, wantText, rtl, need, urls, boxes } = ev.data;
+  const { id, op, bitmap, wantText, rtl, need, urls, boxes, mask } = ev.data;
   try {
+    if (op === 'fill') {
+      const r = await fill(bitmap, mask);
+      bitmap.close?.(); mask.close?.();
+      return self.postMessage({ id, ok: true, result: { ...r, ep } }, [r.bitmap]);
+    }
     if (op === 'init') return self.postMessage({ id, ok: true, result: await init(need, urls) });
     if (op === 'read') {
       const r = await read(bitmap, { x0: 0, y0: 0, x1: bitmap.width, y1: bitmap.height });

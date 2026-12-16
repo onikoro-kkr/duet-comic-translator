@@ -204,7 +204,12 @@ async function readCrop(canvas, urls){
   const bm = await createImageBitmap(canvas);
   return toolCall({ ocr: true }, urls, 'read', () => ({ bitmap: bm }), () => [bm]);
 }
+// AI 지우개: 잘라 낸 그림과 칠한 자리(같은 크기)를 넣으면 메운 그림을 돌려준다
+async function inpaint(canvas, maskCanvas, urls){
+  const bm = await createImageBitmap(canvas), mk = await createImageBitmap(maskCanvas);
+  return toolCall({ erase: true }, urls, 'fill', () => ({ bitmap: bm, mask: mk }), () => [bm, mk]);
+}
 function stopEraser(){ tool?.w.stop(); tool = null; }
 
-NS.Manga = { recognize, toProject, order, tidy, ensureModels, erasePage, readCrop, stopEraser };
+NS.Manga = { recognize, toProject, order, tidy, ensureModels, erasePage, readCrop, inpaint, stopEraser };
 })();

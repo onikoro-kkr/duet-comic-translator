@@ -19,7 +19,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // ---------- 펜 설정 (앱 설정에 남는다) ----------
-const PEN_DEF = { c: '#111111', w: 40, o: 1, ew: 120, recent: ['#111111', '#ffffff', '#e53935', '#1e88e5'] };
+const PEN_DEF = { c: '#111111', w: 40, o: 1, ew: 120, hw: 160, recent: ['#111111', '#ffffff', '#e53935', '#1e88e5'] };
 const pen = () => { const s = NS._api().settings; return s.pen = { ...PEN_DEF, ...(s.pen || {}) }; };
 const savePen = () => NS._api().saveSettings?.();
 function useColor(c){
@@ -70,6 +70,23 @@ function paintLayer(canvas, layer){
   x.restore();
 }
 
+// ---------- AI 지우개로 메운 조각 (원본 그림 바로 위, 모든 레이어 아래) ----------
+// 조각 = { x, y, w, h: 쪽의 1/10000, src: 메운 그림(PNG, 칠한 곳 밖은 투명) }
+const imgs = new Map();
+function imgOf(src, onload){
+  let im = imgs.get(src);
+  if (!im) { im = new Image(); im.onload = () => { im._ok = 1; for (const f of im._w || []) f(); im._w = null; }; im.src = src; imgs.set(src, im); }
+  if (!im._ok && onload) (im._w = im._w || []).push(onload);
+  return im._ok ? im : null;
+}
+const loadImg = src => new Promise(res => { const im = imgOf(src, () => res(imgs.get(src))); if (im) res(im); });
+function paintPatches(canvas, ps, onload){
+  const x = canvas.getContext('2d'), W = canvas.width, Hh = canvas.height;
+  x.clearRect(0, 0, W, Hh);
+  for (const q of ps || []) { const im = imgOf(q.src, onload); if (im) x.drawImage(im, q.x * W / 10000, q.y * Hh / 10000, q.w * W / 10000, q.h * Hh / 10000); }
+}
+const patchesOf = pg => data(pg)?.ps || [];
+
 // ---------- 화면에 붙이기 ----------
 // 뷰어가 쪽을 그릴 때 부른다: 레이어마다 캔버스를 만들어 원본 그림과 글자 층 사이·위에 끼운다
 let mounted = null;              // { pg, wrap, canvases: Map(id → canvas) }
@@ -78,11 +95,21 @@ function mount(wrap, pg, base){
   syncCanvases();
   renderPanel();
 }
-function invalidate(pg){ if (mounted && mounted.pg === pg) for (const c of mounted.canvases.values()) c._key = ''; }
+function invalidate(pg){ if (mounted && mounted.pg === pg) { for (const c of mounted.canvases.values()) c._key = ''; if (mounted.patch) mounted.patch._key = ''; } }
 function syncCanvases(){
   if (!mounted || !mounted.wrap.isConnected) return;
   const { pg, wrap, canvases } = mounted, base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
   const ls = layersOf(pg), seen = new Set();
+  // AI 지우개 조각: 원본 그림 바로 위 (z-index 0)
+  const ps = patchesOf(pg);
+  let pc = mounted.patch;
+  if (ps.length) {
+    if (!pc) { pc = mounted.patch = document.createElement('canvas'); pc.className = 'dl dpatch'; pc.style.zIndex = 0; }
+    if (pc.width !== base.width || pc.height !== base.height) { pc.width = base.width; pc.height = base.height; pc._key = ''; }
+    const key = ps.length + ':' + ps.map(q => q.src.length).join(',');
+    if (pc._key !== key) { pc._key = key; paintPatches(pc, ps, () => { pc._key = ''; syncCanvases(); }); }
+    if (pc.parentNode !== wrap) wrap.insertBefore(pc, base.nextSibling);
+  } else if (pc) { pc.remove(); pc.width = pc.height = 0; mounted.patch = null; }
   ls.forEach((l, k) => {
     if (l.t) { const tl = wrap.querySelector('.sv-layer'); if (tl) { tl.style.zIndex = k + 1; tl.style.visibility = l.v === 0 ? 'hidden' : ''; } return; }
     seen.add(l.id);
@@ -142,6 +169,8 @@ function renderPanel(){
       html += `<div class="dp-row${on}" data-id="${l.id}">${eye}<span class="dp-name" title="${L('두 번 눌러 이름 바꾸기', 'Double-click to rename')}">✎ ${esc(l.n)}</span>${mv}<button data-dp="del" title="${L('레이어 지우기', 'Delete layer')}">🗑</button></div>`;
     }
   }
+  const np = patchesOf(pg).length;
+  if (np) html += `<div class="dp-row dp-heal"><span class="dp-eye">✦</span><span class="dp-name">${L('AI 지우개로 지운 곳', 'AI-erased areas')} <small>${np}</small></span><button data-dp="clearps" title="${L('AI 지우개로 지운 곳을 모두 되돌리기', 'Undo all AI-erased areas')}">🗑</button></div>`;
   html += `<div class="dp-row dp-base"><span class="dp-eye">🔒</span><span class="dp-name">${H.erasedShown() ? L('원본 (글자 지운 그림)', 'Original (lettering erased)') : L('원본 그림', 'Original page')}</span></div>`;
   list.innerHTML = html;
   const a = ls.find(l => l.id === active && !l.t), op = $('[data-dp="op"]', panel);
@@ -152,6 +181,7 @@ function onPanelClick(e){
   const a = b?.dataset.dp;
   if (a === 'tog') { open = !open; H.st().lpOpen = open; H.save(); return renderPanel(); }
   if (a === 'add') return addLayer();
+  if (a === 'clearps') return change(pg, L('AI 지우개 모두 되돌리기', 'Clear AI-erased areas'), d => { delete d.ps; });
   if (row?.dataset.box != null) {
     const i = +row.dataset.box;
     if (a === 'beye') { const x = H.segs()[i]; return H.api().commit(x.hv ? L('글상자 보이기', 'Show text box') : L('글상자 숨기기', 'Hide text box'), tx => tx.set(i, { hv: x.hv ? 0 : 1 }), x.id); }
@@ -200,6 +230,7 @@ function pointIn(wrap, e){
 }
 function down(e, wrap, tool){
   if (tool === 'pick') { pick(e, wrap); return; }
+  if (tool === 'heal') { heal(e, wrap); return; }
   e.preventDefault();
   const pg = H.page(), p = pen(), erase = tool === 'erase';
   let id = targetLayer();
@@ -224,6 +255,55 @@ function down(e, wrap, tool){
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
+// AI 지우개: 칠한 곳을 둘레 그림으로 메운다 (만화로 학습한 LaMa). 결과는 원본 위의 조각으로 남아 되돌리기·내보내기에 들어간다
+let healing = false;
+function heal(e, wrap){
+  e.preventDefault();
+  if (healing) return H.api().toast(L('앞에서 칠한 곳을 지우는 중입니다. 잠시만 기다려 주세요.', 'Still erasing the previous area…'));
+  const base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
+  const pg = H.page(), W = base.width, Hh = base.height, s = { c: '#ff2d6f', w: pen().hw, o: 1, e: 0, p: pointIn(wrap, e) };
+  const ov = document.createElement('canvas'); ov.className = 'dl dheal'; ov.width = W; ov.height = Hh; wrap.appendChild(ov);
+  const ox = ov.getContext('2d');
+  const live = () => { ox.save(); ox.clearRect(0, 0, W, Hh); strokePath(ox, s, W, Hh); ox.restore(); };
+  live();
+  const move = ev => { const q = pointIn(wrap, ev), n = s.p.length; if (Math.abs(q[0] - s.p[n - 2]) + Math.abs(q[1] - s.p[n - 1]) < 6) return; s.p.push(q[0], q[1]); live(); cursor(ev, wrap, 'heal'); };
+  const up = async () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    healing = true; ov.classList.add('busy');
+    try { await healStroke(pg, base, s); }
+    catch (err) { H.api().toast(L('지우지 못했습니다: ', 'Could not erase: ') + esc(err.message || err), 'err', 6000); }
+    finally { healing = false; ov.remove(); ov.width = ov.height = 0; H.progress(null); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+async function healStroke(pg, base, s){
+  const urls = await H.healUrls(); if (!urls) return;
+  H.progress(L('AI 지우개로 지우는 중…', 'AI eraser working…'));
+  const W = base.width, Hh = base.height, lw = Math.max(1, s.w * W / 10000), xs = [], ys = [];
+  for (let i = 0; i < s.p.length; i += 2) { xs.push(s.p[i] * W / 10000); ys.push(s.p[i + 1] * Hh / 10000); }
+  const m = lw / 2 + 3;
+  const bx0 = Math.max(0, Math.floor(Math.min(...xs) - m)), by0 = Math.max(0, Math.floor(Math.min(...ys) - m));
+  const bx1 = Math.min(W, Math.ceil(Math.max(...xs) + m)), by1 = Math.min(Hh, Math.ceil(Math.max(...ys) + m));
+  if (bx1 - bx0 < 2 || by1 - by0 < 2) return;
+  // 둘레를 넉넉히 넣은 정사각형 (모델이 주변 그림을 보고 메우도록)
+  let S = Math.round(Math.max(bx1 - bx0, by1 - by0) * 1.8 + 48); S = Math.min(S, Math.max(W, Hh));
+  const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+  const sx = Math.round(Math.min(Math.max(0, cx - S / 2), Math.max(0, W - S))), sy = Math.round(Math.min(Math.max(0, cy - S / 2), Math.max(0, Hh - S)));
+  const sw = Math.min(S, W - sx), sh = Math.min(S, Hh - sy);
+  const crop = document.createElement('canvas'); crop.width = sw; crop.height = sh;
+  const cx2 = crop.getContext('2d'); cx2.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
+  if (mounted?.patch) cx2.drawImage(mounted.patch, sx, sy, sw, sh, 0, 0, sw, sh);      // 앞서 지운 곳도 반영
+  const maskAt = (w, h, ox, oy, grow) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.translate(-ox, -oy); strokePath(x, { ...s, c: '#fff', w: s.w + grow }, W, Hh); return c; };
+  const mask = maskAt(sw, sh, sx, sy, 8);           // 칠한 곳보다 살짝 넓게 메운다
+  const r = await NS.Manga.inpaint(crop, mask, urls);
+  // 칠한 곳만 남긴 조각 (가장자리는 부드럽게)
+  const pw = bx1 - bx0, ph = by1 - by0, pc = document.createElement('canvas'); pc.width = pw; pc.height = ph;
+  const px = pc.getContext('2d'); px.drawImage(r.bitmap, bx0 - sx, by0 - sy, pw, ph, 0, 0, pw, ph); r.bitmap.close?.();
+  px.globalCompositeOperation = 'destination-in'; px.filter = 'blur(1px)'; px.drawImage(maskAt(pw, ph, bx0, by0, 6), 0, 0);
+  const src = pc.toDataURL('image/png'); crop.width = crop.height = pc.width = pc.height = 0;
+  await loadImg(src);
+  change(pg, L('AI 지우개', 'AI eraser'), d => { (d.ps = d.ps || []).push({ x: bx0 / W * 10000, y: by0 / Hh * 10000, w: pw / W * 10000, h: ph / Hh * 10000, src }); });
+}
 // 스포이드: 그 자리의 색(원본 그림 + 보이는 그림 레이어)을 펜 색으로
 function pick(e, wrap){
   const r = wrap.getBoundingClientRect(), base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
@@ -231,6 +311,7 @@ function pick(e, wrap){
   const one = document.createElement('canvas'); one.width = one.height = 1;
   const x = one.getContext('2d', { willReadFrequently: true });
   x.drawImage(base, px, py, 1, 1, 0, 0, 1, 1);
+  if (mounted?.patch) x.drawImage(mounted.patch, px, py, 1, 1, 0, 0, 1, 1);
   for (const l of layersOf(H.page())) { if (l.t || l.v === 0) continue; const c = mounted?.canvases.get(l.id); if (c) { x.globalAlpha = l.o ?? 1; x.drawImage(c, px, py, 1, 1, 0, 0, 1, 1); } }
   const [R, G, B] = x.getImageData(0, 0, 1, 1).data;
   const hex = '#' + [R, G, B].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -242,9 +323,9 @@ function pick(e, wrap){
 let ring = null;
 function cursor(e, wrap, tool){
   if (!ring) { ring = document.createElement('div'); ring.className = 'dp-ring'; }
-  if (!wrap || !(tool === 'pen' || tool === 'erase')) { ring.remove(); return; }
+  if (!wrap || !(tool === 'pen' || tool === 'erase' || tool === 'heal')) { ring.remove(); return; }
   if (ring.parentNode !== wrap) wrap.appendChild(ring);
-  const r = wrap.getBoundingClientRect(), p = pen(), d = Math.max(3, (tool === 'erase' ? p.ew : p.w) * r.width / 10000);
+  const r = wrap.getBoundingClientRect(), p = pen(), d = Math.max(3, (tool === 'erase' ? p.ew : tool === 'heal' ? p.hw : p.w) * r.width / 10000);
   Object.assign(ring.style, { width: d + 'px', height: d + 'px', left: (e.clientX - r.left - d / 2) + 'px', top: (e.clientY - r.top - d / 2) + 'px' });
 }
 const hideCursor = () => ring?.remove();
@@ -255,19 +336,25 @@ function attachBar(host){
   bar = host; bar.className = 'dp-bar';
   bar.addEventListener('input', e => {
     const p = pen(), k = e.target.dataset.pb;
-    if (k === 'w') { if (H.tool() === 'erase') p.ew = +e.target.value; else p.w = +e.target.value; $('[data-pv="w"]', bar).textContent = sizeLabel(); }
+    if (k === 'w') { if (H.tool() === 'erase') p.ew = +e.target.value; else if (H.tool() === 'heal') p.hw = +e.target.value; else p.w = +e.target.value; $('[data-pv="w"]', bar).textContent = sizeLabel(); }
     if (k === 'o') { p.o = e.target.value / 100; $('[data-pv="o"]', bar).textContent = e.target.value + '%'; }
     if (k === 'c') { p.c = e.target.value; }
   });
   bar.addEventListener('change', e => { const k = e.target.dataset.pb; if (k === 'c') { useColor(e.target.value); renderBar(); } else savePen(); });
   bar.addEventListener('click', e => { const s = e.target.closest('[data-sw]'); if (s) { useColor(s.dataset.sw); renderBar(); } });
 }
-const sizeLabel = () => { const p = pen(), w = H.tool() === 'erase' ? p.ew : p.w, c = mounted?.base; return c ? Math.max(1, Math.round(w * c.width / 10000)) + 'px' : (w / 10).toFixed(1) + '‰'; };
+const sizeLabel = () => { const p = pen(), w = H.tool() === 'erase' ? p.ew : H.tool() === 'heal' ? p.hw : p.w, c = mounted?.base; return c ? Math.max(1, Math.round(w * c.width / 10000)) + 'px' : (w / 10).toFixed(1) + '‰'; };
 function renderBar(){
   if (!bar) return;
   const t = H.tool(), p = pen();
-  bar.hidden = !(t === 'pen' || t === 'erase' || t === 'pick') || !H.visible();
+  bar.hidden = !(t === 'pen' || t === 'erase' || t === 'pick' || t === 'heal') || !H.visible();
   if (bar.hidden) return;
+  if (t === 'heal') {
+    bar.innerHTML = `<b>${L('AI 지우개', 'AI eraser')}</b>
+      <label>${L('굵기', 'Size')} <input type="range" min="10" max="1500" data-pb="w" value="${p.hw}"><span data-pv="w">${sizeLabel()}</span></label>
+      <span class="dp-hint">${L('지울 곳을 칠하고 손을 떼면 둘레 그림으로 메웁니다 (만화로 학습한 LaMa). [ ] 굵기 · Ctrl+Z 되돌리기', 'Paint over what to remove and release: it is filled from the surrounding art. [ ] size · Ctrl+Z undo')}</span>`;
+    return;
+  }
   const er = t === 'erase';
   bar.innerHTML = `<b>${t === 'pen' ? L('펜', 'Pen') : er ? L('지우개', 'Eraser') : L('스포이드 — 쪽을 누르면 그 색을 펜 색으로', 'Eyedropper — click the page to pick a colour')}</b>
     ${er ? '' : `<label>${L('색', 'Colour')} <input type="color" data-pb="c" value="${p.c}"></label>
@@ -277,8 +364,8 @@ function renderBar(){
     <span class="dp-hint">${L('[ ] 굵기 · Alt+누르기 스포이드 · 가운데 버튼으로 끌어 보기', '[ ] size · Alt+click eyedropper · middle-drag to pan')}</span>`;
 }
 function bumpSize(d){
-  const p = pen(), k = H.tool() === 'erase' ? 'ew' : 'w';
-  p[k] = Math.max(2, Math.min(600, Math.round(p[k] * (d > 0 ? 1.2 : 1 / 1.2))));
+  const p = pen(), k = H.tool() === 'erase' ? 'ew' : H.tool() === 'heal' ? 'hw' : 'w';
+  p[k] = Math.max(2, Math.min(k === 'hw' ? 1500 : 600, Math.round(p[k] * (d > 0 ? 1.2 : 1 / 1.2))));
   savePen(); renderBar();
 }
 
@@ -315,8 +402,7 @@ function textOps(host){
 }
 function paintText(x, groups){
   for (const g of groups) {
-    x.save();
-    x.beginPath(); x.rect(g.x, g.y, g.w, g.h); x.clip();
+    x.save();                                   // 글자는 칸 밖으로 나가도 자르지 않는다 (칸은 뷰어에서 글자에 맞춰 넓혀 둔다)
     if (g.bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(g.bg)) { x.fillStyle = g.bg; x.beginPath(); x.roundRect ? x.roundRect(g.x, g.y, g.w, g.h, g.rad) : x.rect(g.x, g.y, g.w, g.h); x.fill(); }
     x.font = g.font; x.lineJoin = 'round'; x.miterLimit = 2;
     const m = x.measureText('가Ag'), asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
@@ -352,6 +438,8 @@ async function compose(pg){
   const out = document.createElement('canvas'); out.width = W; out.height = Hh;
   const x = out.getContext('2d');
   x.drawImage(base, 0, 0, W, Hh);
+  const ps = patchesOf(pg);
+  if (ps.length) { await Promise.all(ps.map(q => loadImg(q.src))); const c = document.createElement('canvas'); c.width = W; c.height = Hh; paintPatches(c, ps); x.drawImage(c, 0, 0); c.width = c.height = 0; }
   for (const l of layersOf(pg)) {
     if (l.v === 0) continue;
     if (l.t) { if (text) paintText(x, text); continue; }
@@ -385,9 +473,12 @@ const css = `
 #scanView .sv-page canvas.dl{position:absolute;inset:0;pointer-events:none}
 #scanView .sv-page .sv-layer{z-index:50}
 #scanView .dp-ring{position:absolute;z-index:90;border:1px solid #fff;outline:1px solid rgba(0,0,0,.6);border-radius:50%;pointer-events:none}
-#scanView.tool-pen .sv-page:not(.orig),#scanView.tool-erase .sv-page:not(.orig){cursor:none}
+#scanView.tool-pen .sv-page:not(.orig),#scanView.tool-erase .sv-page:not(.orig),#scanView.tool-heal .sv-page:not(.orig){cursor:none}
+#scanView .sv-page canvas.dheal{z-index:80;opacity:.45}#scanView .sv-page canvas.dheal.busy{animation:dpPulse 1s ease-in-out infinite}
+@keyframes dpPulse{50%{opacity:.2}}
+.dp-heal{color:var(--ink2)}
 #scanView.tool-pick .sv-page:not(.orig){cursor:crosshair}
-#scanView.tool-pen .sv-layer,#scanView.tool-erase .sv-layer,#scanView.tool-pick .sv-layer{pointer-events:none}
+#scanView.tool-pen .sv-layer,#scanView.tool-erase .sv-layer,#scanView.tool-pick .sv-layer,#scanView.tool-heal .sv-layer{pointer-events:none}
 .dp{flex:none;border-bottom:1px solid var(--line);font-size:12.5px;max-height:42%;display:flex;flex-direction:column}
 .dp[hidden]{display:none}
 .dp-h{display:flex;align-items:center;gap:4px;padding:6px 10px;flex:none}
