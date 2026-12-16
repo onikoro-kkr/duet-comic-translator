@@ -386,12 +386,14 @@ function textOps(host){
     const walk = document.createTreeWalker(t1, NodeFilter.SHOW_TEXT), rg = document.createRange();
     while (walk.nextNode()) {
       const n = walk.currentNode, t = n.nodeValue; let i = 0;
+      // 부분 꾸미기(글자마다 다른 글꼴·크기·색)도 그대로: 글자를 감싼 요소의 계산된 모양을 읽는다
+      const cp = getComputedStyle(n.parentElement), font = `${cp.fontStyle} ${cp.fontWeight} ${cp.fontSize} ${cp.fontFamily}`, fill = cp.color;
       for (const ch of t) {
         const len = ch.length;
         if (ch.trim()) {
           rg.setStart(n, i); rg.setEnd(n, i + len);
           const q = [...rg.getClientRects()].find(q => q.width > 0 && q.height > 0);
-          if (q) g.glyphs.push({ ch, x: q.left - hr.left, y: q.top - hr.top, w: q.width, h: q.height });
+          if (q) g.glyphs.push({ ch, x: q.left - hr.left, y: q.top - hr.top, w: q.width, h: q.height, font, fill });
         }
         i += len;
       }
@@ -404,17 +406,17 @@ function paintText(x, groups){
   for (const g of groups) {
     x.save();                                   // 글자는 칸 밖으로 나가도 자르지 않는다 (칸은 뷰어에서 글자에 맞춰 넓혀 둔다)
     if (g.bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(g.bg)) { x.fillStyle = g.bg; x.beginPath(); x.roundRect ? x.roundRect(g.x, g.y, g.w, g.h, g.rad) : x.rect(g.x, g.y, g.w, g.h); x.fill(); }
-    x.font = g.font; x.lineJoin = 'round'; x.miterLimit = 2;
-    const m = x.measureText('가Ag'), asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
+    x.lineJoin = 'round'; x.miterLimit = 2;
+    const met = {}, metric = f => met[f] || (x.font = f, met[f] = (m => [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent])(x.measureText('가Ag')));
     const passes = [];
     if (g.s2 && g.s2[0] > 0) passes.push(['s', g.s2]);
     if (g.s1[0] > 0) passes.push(['s', g.s1]);
     passes.push(['f']);
     for (const [kind, st] of passes) {
-      if (kind === 's') { x.lineWidth = st[0]; x.strokeStyle = st[1]; } else x.fillStyle = g.fill;
+      if (kind === 's') { x.lineWidth = st[0]; x.strokeStyle = st[1]; }
       for (const q of g.glyphs) {
-        const upright = !g.v || q.ch.codePointAt(0) >= 0x1100;
-        x.save();
+        const upright = !g.v || q.ch.codePointAt(0) >= 0x1100, f = q.font || g.font, [asc, desc] = metric(f);
+        x.save(); x.font = f; if (kind !== 's') x.fillStyle = q.fill || g.fill;
         if (g.v) {                      // 세로쓰기: 칸 가운데에. 한글·한자는 세우고, 로마자 등은 눕힌다
           x.translate(q.x + q.w / 2, q.y + q.h / 2); if (!upright) x.rotate(Math.PI / 2);
           x.textAlign = 'center'; x.textBaseline = 'middle';

@@ -2783,7 +2783,7 @@ function focusSeg(i, smooth=true){
 // ---------- 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y) ----------
 // 작업 하나 = 단계(steps) 묶음. 단계는 문장 필드 변경(fields) 또는 문장 목록 교체(splice)
 const H = { undo: [], redo: [], typing: null };
-const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv'];   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
+const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv', 'rs', 'rsT'];   // rs·rsT: 글상자 안 부분 글자 꾸미기와 그때의 글   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
 const snapSeg = x => Object.fromEntries(SEG_KEYS.map(k => [k, x[k]]));
 const segIndex = id => segs().findIndex(x => x.id === id);
 function histReset(){ H.undo = []; H.redo = []; H.typing = null; renderHistBtns(); }
@@ -3270,7 +3270,7 @@ function showKeys(){
 
 // 추가 기능(스캔본·만화 뷰어 — app/ocr.js, ocr-manga.js, ocr-viewer.js)에 넘겨주는 앱 도구
 window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, promptBox, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
-  translate: idx => runTranslate(idx), manual: (scope, opt) => openManual(scope, opt), chooseTranslate: (idx, scope, opt) => chooseTranslate(idx, scope, opt), retranslate: idx => runTranslate(idx, T('재번역')), stop: () => stopTranslate(true), touch: () => { S.dirty = true; persist(); },
+  undo: () => undo(), redo: () => redo(), hist: () => ({ u: H.undo.length, r: H.redo.length }), translate: idx => runTranslate(idx), manual: (scope, opt) => openManual(scope, opt), chooseTranslate: (idx, scope, opt) => chooseTranslate(idx, scope, opt), retranslate: idx => runTranslate(idx, T('재번역')), stop: () => stopTranslate(true), touch: () => { S.dirty = true; persist(); },
   home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id),
   createProject: async (o, extend) => { await flushSave(); if (S.running) stopTranslate(); const p = newProject(o); extend?.(p); loadProject(p); S.dirty = true; await persist(); return p; } });
 
