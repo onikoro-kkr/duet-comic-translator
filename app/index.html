@@ -2203,6 +2203,10 @@ function openSettings(focusKey=false){
           <label class="fld"><span>${T('글자 크기')}</span><div class="range-row"><input type="range" id="stFs" min="${ZOOM_MIN}" max="${ZOOM_MAX}" step="${ZOOM_STEP}" value="${clampZoom(settings.zoom)}"><output>${clampZoom(settings.zoom)}</output><span style="font-size:12px;color:var(--ink3)">%</span></div></label>
           <label class="fld"><span>${T('페이지당 문장 수')}</span><select class="inp" id="stPage">${[20,40,60,100].map(n => `<option ${n==settings.pageSize?'selected':''}>${n}</option>`).join('')}</select></label>
         </div>
+      </div>
+      <div class="sec"><div class="sec-t">만화 뷰어</div>
+        <label class="chk"><input type="checkbox" id="stCompare" ${settings.scanCompare ? 'checked' : ''}> 원본 나란히 보기 — 왼쪽에 원본, 오른쪽에 수정본(지운 그림 + 번역)</label>
+        <small style="display:block;margin-top:4px;color:var(--ink3)">끄면 지금처럼 한 화면만 띄웁니다. 뷰어 위쪽의 ‘원본’ 버튼으로도 바로 켜고 끌 수 있습니다.</small>
       </div>`,
     foot:`<button class="btn line" id="stTest" ${Native ? '' : 'style="margin-right:auto"'}>${ic('spark')}${T('연결 테스트')}</button>${Native ? `<button class="btn line" id="upCheck" style="margin-right:auto"></button>` : ''}<button class="btn line" data-close>${T('닫기')}</button><button class="btn primary" id="stSave">${ic('check')}${T('적용')}</button>`,
     onMount:(el, close) => {
@@ -2364,8 +2368,8 @@ function openSettings(focusKey=false){
         readPanel();
         const oldPage = settings.pageSize;
         Object.assign(settings, { provider: d.provider, keys: d.keys, models: d.models, customBase: d.customBase, effort: d.effort, gemini: d.gemini,
-          batch: d.batch, parallel: d.parallel, ctx: +$('#stCtx', el).value, zoom: clampZoom($('#stFs', el).value), pageSize: +$('#stPage', el).value });
-        saveSettings(); applyLook(); renderStatus(); renderNavShell(); if (!S.proj) renderApp();
+          batch: d.batch, parallel: d.parallel, ctx: +$('#stCtx', el).value, zoom: clampZoom($('#stFs', el).value), pageSize: +$('#stPage', el).value, scanCompare: $('#stCompare', el).checked });
+        saveSettings(); window.DuetOCR?.refreshViewer?.(); applyLook(); renderStatus(); renderNavShell(); if (!S.proj) renderApp();
         if (p) {
           const np = { srcLang: $('#stSrc', el).value, tgtLang: $('#stTgt', el).value, style: $('#stStyle', el).value, glossary: $('#stGloss', el).value };
           if (Object.keys(np).some(k => np[k] !== p[k])) { Object.assign(p, np); markDirty(); }

@@ -40,6 +40,10 @@ const css = `
 #scanView .sv-stage{flex:1;min-width:0;overflow:auto;background:var(--bg2);padding:14px;display:flex}
 #scanView .sv-page{position:relative;margin:auto;flex:none;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.22)}
 #scanView .sv-page canvas{display:block;width:100%;height:100%}
+#scanView .sv-stage.cmp{gap:14px}
+#scanView .sv-page.orig{margin-right:0}
+#scanView .sv-page.orig + .sv-page{margin-left:0}
+#scanView .sv-tag{position:absolute;left:8px;top:8px;z-index:3;padding:2px 8px;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;font-size:11.5px;pointer-events:none}
 #scanView .sv-layer{position:absolute;inset:0}
 #scanView .sv-box{position:absolute;border-radius:6px;cursor:pointer;outline:1.5px solid transparent;transition:outline-color .12s,background .12s}
 #scanView .sv-box:hover{outline-color:rgba(232,146,0,.55)}
@@ -90,6 +94,7 @@ function build(){
       <button class="btn ghost" data-sv="fit" id="svFit"></button>
       <button class="btn ghost" data-sv="out" title="${L('작게 (−)', 'Zoom out (−)')}">−</button>
       <button class="btn ghost" data-sv="in" title="${L('크게 (+)', 'Zoom in (+)')}">＋</button>
+      <button class="btn ghost" data-sv="compare" id="svCompare" title="${L('왼쪽에 원본, 오른쪽에 수정본을 나란히 (설정에서 기본값을 정합니다)', 'Original on the left, edited on the right')}">${L('원본', 'Original')}</button>
       <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
       <button class="btn ghost" data-sv="erase" id="svErase" title="${L('번역을 얹을 때 원래 글자를 지우기 모델로 깨끗이 지웁니다 (끄면 흰 상자로 가립니다)', 'Erase the original lettering before placing the translation (off: cover it with white boxes)')}">${L('원래 글자 지우기', 'Erase lettering')}</button>
       <span class="sv-erase" id="svEraseRun" hidden></span>
@@ -202,19 +207,23 @@ function layout(redraw){
   $('#svFit', el).textContent = st.fit === 'page' ? L('쪽 맞춤', 'Fit page') : L('폭 맞춤', 'Fit width');
   $('#svOverlay', el).classList.toggle('on', !!st.overlay);
   $('#svOverlay', el).hidden = !isManga();
+  $('#svCompare', el).classList.toggle('on', compareOn());
   $('#svErase', el).hidden = !isManga() || !st.overlay; $('#svErase', el).classList.toggle('on', !!st.erase);
   el.querySelectorAll('[data-sv="show"]').forEach(b => b.classList.toggle('on', b.dataset.v === st.show));
   const list = $('#svList', el); list.classList.toggle('only-tr', st.show === 'tr'); list.classList.toggle('only-src', st.show === 'src');
   if (redraw) { sizePage(); drawBoxes(); list.querySelectorAll('textarea').forEach(grow); }
 }
 function sizePage(){
-  const wrap = $('.sv-page', el), stage = $('#svStage', el); if (!wrap || !cur) return;
-  const W = stage.clientWidth - 28, H = stage.clientHeight - 28, ar = cur.width / cur.height;
+  const stage = $('#svStage', el), wraps = stage ? [...stage.querySelectorAll('.sv-page')] : []; if (!wraps.length || !cur) return;
+  const n = wraps.length, W = (stage.clientWidth - 28 - (n - 1) * 14) / n, H = stage.clientHeight - 28, ar = cur.width / cur.height;
   let w, h;
   if (st.fit === 'width') { w = W * st.zoom; h = w / ar; }
   else { h = H; w = h * ar; if (w > W) { w = W; h = w / ar; } w *= st.zoom; h *= st.zoom; }
-  wrap.style.width = Math.max(80, Math.round(w)) + 'px'; wrap.style.height = Math.max(80, Math.round(h)) + 'px';
+  for (const wrap of wraps) { wrap.style.width = Math.max(80, Math.round(w)) + 'px'; wrap.style.height = Math.max(80, Math.round(h)) + 'px'; }
 }
+// 원본 나란히 보기: 설정(기본 끔)을 따르고, 뷰어의 ‘원본’ 버튼으로 이번만 바꿀 수 있다
+let compareOverride = null;
+const compareOn = () => compareOverride ?? !!api?.settings?.scanCompare;
 async function draw(){
   const my = ++seq, stage = $('#svStage', el), sc = scan(); if (!sc) return;
   listKey = topKey = ''; syncTop(); syncList();
@@ -231,7 +240,15 @@ async function draw(){
   cur = c;
   const wrap = document.createElement('div'); wrap.className = 'sv-page';
   const layer = document.createElement('div'); layer.className = 'sv-layer';
-  wrap.append(c, layer); stage.replaceChildren(wrap); stage.scrollTop = 0; stage.scrollLeft = sc.rtl ? stage.scrollWidth : 0;
+  wrap.append(c, layer);
+  if (compareOn()) {
+    const left = document.createElement('div'); left.className = 'sv-page orig';
+    const oc = document.createElement('canvas'); oc.width = c.width; oc.height = c.height; oc.getContext('2d').drawImage(c, 0, 0);
+    left.append(oc, Object.assign(document.createElement('span'), { className: 'sv-tag', textContent: L('원본', 'Original') }));
+    wrap.append(Object.assign(document.createElement('span'), { className: 'sv-tag', textContent: L('수정본', 'Edited') }));
+    stage.replaceChildren(left, wrap);
+  } else stage.replaceChildren(wrap);
+  stage.classList.toggle('cmp', compareOn()); stage.scrollTop = 0; stage.scrollLeft = sc.rtl ? stage.scrollWidth : 0;
   sizePage(); drawBoxes();
   showErased(my);
   // 다음 쪽을 미리 그려 둔다
@@ -274,7 +291,7 @@ async function showErased(my){
     catch (e) { if (my === seq) api.toast(L('글자를 지우지 못했습니다: ', 'Could not erase: ') + api.esc(e.message), 'err', 6000); return; }
   }
   if (my !== seq || cur !== c || !(st.overlay && st.erase)) return;
-  const wrap = $('.sv-page', el); const old = wrap?.querySelector('canvas'); if (!old) return;
+  const wrap = $('.sv-page:not(.orig)', el); const old = wrap?.querySelector('canvas'); if (!old) return;
   if (old !== ec) wrap.replaceChild(ec, old);
   drawBoxes();
 }
@@ -432,6 +449,7 @@ function onClick(e){
   if (a === 'fit') { st.fit = st.fit === 'page' ? 'width' : 'page'; st.zoom = 1; save(); return layout(true); }
   if (a === 'in' || a === 'out') { st.zoom = Math.min(4, Math.max(0.4, +(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2)).toFixed(3))); save(); return layout(true); }
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
+  if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'erase') { st.erase = !st.erase; save(); layout(true); return draw(); }
   if (a === 'show') { st.show = b.dataset.v; save(); return layout(true); }
   if (a === 'relink') return relink();
@@ -483,4 +501,6 @@ function onKey(e){
 }
 
 NS.Viewer = { init(){ api = NS._api(); }, show, hide, isOpen: () => open, _state: () => ({ page, sel, pages: pages() }) };
+// 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
+NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();
