@@ -214,7 +214,8 @@ async function pageCanvas(no){
 function layout(redraw){
   if (!el) return;
   $('.sv-side', el).style.width = st.side + 'px';
-  $('#svFit', el).textContent = st.fit === 'page' ? L('쪽 맞춤', 'Fit page') : L('폭 맞춤', 'Fit width');
+  $('#svFit', el).textContent = st.fit === 'width' ? L('폭 맞춤', 'Fit width') : st.fit === 'height' ? L('높이 맞춤', 'Fit height') : L('쪽 맞춤', 'Fit page');
+  $('#svFit', el).title = L('누를 때마다 쪽 맞춤 → 폭 맞춤 → 높이 맞춤', 'Cycles: fit page → fit width → fit height');
   $('#svOverlay', el).classList.toggle('on', !!st.overlay);
   $('#svOverlay', el).hidden = !isManga();
   $('#svCompare', el).classList.toggle('on', compareOn()); $('#svRegion', el).hidden = !isManga();
@@ -231,6 +232,7 @@ function sizePage(){
   const n = wraps.length, W = (stage.clientWidth - 28 - (n - 1) * 14) / n, H = stage.clientHeight - 28, ar = cur.width / cur.height;
   let w, h;
   if (st.fit === 'width') { w = W * st.zoom; h = w / ar; }
+  else if (st.fit === 'height') { h = H * st.zoom; w = h * ar; }
   else { h = H; w = h * ar; if (w > W) { w = W; h = w / ar; } w *= st.zoom; h *= st.zoom; }
   for (const wrap of wraps) { wrap.style.width = Math.max(80, Math.round(w)) + 'px'; wrap.style.height = Math.max(80, Math.round(h)) + 'px'; }
 }
@@ -597,7 +599,7 @@ function onClick(e){
   if (a === 'editor') return hide('editor');
   if (a === 'prev') return step(-1);
   if (a === 'next') return step(1);
-  if (a === 'fit') { st.fit = st.fit === 'page' ? 'width' : 'page'; st.zoom = 1; save(); return layout(true); }
+  if (a === 'fit') { st.fit = st.fit === 'page' ? 'width' : st.fit === 'width' ? 'height' : 'page'; st.zoom = 1; save(); return layout(true); }
   if (a === 'in' || a === 'out') return zoomAt(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2));
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
