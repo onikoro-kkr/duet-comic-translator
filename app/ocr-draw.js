@@ -411,33 +411,44 @@ function bumpSize(d){
 // ---------- 내보내기: 원본(지운 그림) + 레이어 + 글자 → PNG ----------
 // 글자는 뷰어와 똑같이 배치한 화면 밖 상자에서 글자마다 자리·글꼴·테두리를 읽어(textOps) 캔버스에 직접 그린다
 // (SVG로 그리면 캔버스를 PNG로 꺼낼 수 없게 되기 때문)
+// 칸 하나의 글자: ref(기준 사각형) 기준 자리·글꼴·테두리
+function boxOps(o, ref){
+  const px = v => parseFloat(v) || 0, hr = ref || o.getBoundingClientRect();
+  const r = o.getBoundingClientRect(), co = getComputedStyle(o);
+  const g = { x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: px(co.borderTopLeftRadius), v: co.writingMode.startsWith('vertical'), glyphs: [] };
+  const t1 = o.querySelector('.t1') || o, t2 = o.querySelector('.t2'), c1 = getComputedStyle(t1), c2 = t2 && getComputedStyle(t2);
+  g.font = `${c1.fontStyle} ${c1.fontWeight} ${c1.fontSize} ${c1.fontFamily}`;
+  g.fill = c1.color;
+  g.s1 = [px(c1.webkitTextStrokeWidth), c1.webkitTextStrokeColor];
+  g.s2 = c2 && c2.visibility !== 'hidden' ? [px(c2.webkitTextStrokeWidth), c2.webkitTextStrokeColor] : null;
+  const walk = document.createTreeWalker(t1, NodeFilter.SHOW_TEXT), rg = document.createRange();
+  while (walk.nextNode()) {
+    const n = walk.currentNode, t = n.nodeValue; let i = 0;
+    // 부분 꾸미기(글자마다 다른 글꼴·크기·색)도 그대로: 글자를 감싼 요소의 계산된 모양을 읽는다
+    const cp = getComputedStyle(n.parentElement), font = `${cp.fontStyle} ${cp.fontWeight} ${cp.fontSize} ${cp.fontFamily}`, fill = cp.color;
+    for (const ch of t) {
+      const len = ch.length;
+      if (ch.trim()) {
+        rg.setStart(n, i); rg.setEnd(n, i + len);
+        const q = [...rg.getClientRects()].find(q => q.width > 0 && q.height > 0);
+        if (q) g.glyphs.push({ ch, x: q.left - hr.left, y: q.top - hr.top, w: q.width, h: q.height, font, fill });
+      }
+      i += len;
+    }
+  }
+  return g;
+}
 function textOps(host){
   const hr = host.getBoundingClientRect(), groups = [];
-  const px = v => parseFloat(v) || 0;
   for (const o of host.querySelectorAll('.sv-ov')) {
-    const r = o.getBoundingClientRect(), co = getComputedStyle(o);
-    const g = { x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: px(co.borderTopLeftRadius), v: co.writingMode.startsWith('vertical'), glyphs: [] };
-    const t1 = o.querySelector('.t1') || o, t2 = o.querySelector('.t2'), c1 = getComputedStyle(t1), c2 = t2 && getComputedStyle(t2);
-    g.font = `${c1.fontStyle} ${c1.fontWeight} ${c1.fontSize} ${c1.fontFamily}`;
-    g.fill = c1.color;
-    g.s1 = [px(c1.webkitTextStrokeWidth), c1.webkitTextStrokeColor];
-    g.s2 = c2 && c2.visibility !== 'hidden' ? [px(c2.webkitTextStrokeWidth), c2.webkitTextStrokeColor] : null;
-    const walk = document.createTreeWalker(t1, NodeFilter.SHOW_TEXT), rg = document.createRange();
-    while (walk.nextNode()) {
-      const n = walk.currentNode, t = n.nodeValue; let i = 0;
-      // 부분 꾸미기(글자마다 다른 글꼴·크기·색)도 그대로: 글자를 감싼 요소의 계산된 모양을 읽는다
-      const cp = getComputedStyle(n.parentElement), font = `${cp.fontStyle} ${cp.fontWeight} ${cp.fontSize} ${cp.fontFamily}`, fill = cp.color;
-      for (const ch of t) {
-        const len = ch.length;
-        if (ch.trim()) {
-          rg.setStart(n, i); rg.setEnd(n, i + len);
-          const q = [...rg.getClientRects()].find(q => q.width > 0 && q.height > 0);
-          if (q) g.glyphs.push({ ch, x: q.left - hr.left, y: q.top - hr.top, w: q.width, h: q.height, font, fill });
-        }
-        i += len;
-      }
+    const wr = o.querySelector(':scope > .sv-efw'), c = wr?.querySelector('canvas.sv-efc');
+    if (wr && c && wr._geo) {                     // 글자 효과(뒤틀기·지우기·잔상…)를 입힌 칸: 그 그림을 그대로 얹는다
+      const r = o.getBoundingClientRect(), co = getComputedStyle(o), G = wr._geo;
+      groups.push({ x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: parseFloat(co.borderTopLeftRadius) || 0, glyphs: [], s1: [0], s2: null,
+        img: { c, x: r.left - hr.left - G.M, y: r.top - hr.top - G.M, w: G.W + 2 * G.M, h: G.H + 2 * G.M, org: G.org, tt: G.tt, rot: G.rot } });
+      continue;
     }
-    groups.push(g);
+    groups.push(boxOps(o, hr));
   }
   return groups;
 }
@@ -445,6 +456,10 @@ function paintText(x, groups){
   for (const g of groups) {
     x.save();                                   // 글자는 칸 밖으로 나가도 자르지 않는다 (칸은 뷰어에서 글자에 맞춰 넓혀 둔다)
     if (g.bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(g.bg)) { x.fillStyle = g.bg; x.beginPath(); x.roundRect ? x.roundRect(g.x, g.y, g.w, g.h, g.rad) : x.rect(g.x, g.y, g.w, g.h); x.fill(); }
+    if (g.img) {                                // 효과 그림: 중심점 기준으로 돌려서
+      const m = g.img; x.translate(m.x + m.org[0] + m.tt[0], m.y + m.org[1] + m.tt[1]); x.rotate(m.rot * Math.PI / 180);
+      x.drawImage(m.c, -m.org[0], -m.org[1], m.w, m.h); x.restore(); continue;
+    }
     x.lineJoin = 'round'; x.miterLimit = 2;
     const met = {}, metric = f => met[f] || (x.font = f, met[f] = (m => [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent])(x.measureText('가Ag')));
     const passes = [];
@@ -456,6 +471,10 @@ function paintText(x, groups){
       for (const q of g.glyphs) {
         const upright = !g.v || q.ch.codePointAt(0) >= 0x1100, f = q.font || g.font, [asc, desc] = metric(f);
         x.save(); x.font = f; if (kind !== 's') x.fillStyle = q.fill || g.fill;
+        if (q.jx || q.jy || q.jr || q.js) {      // 흔들림 효과: 글자마다 조금씩 어긋나고 기울게
+          const cx = q.x + q.w / 2, cy = q.y + q.h / 2, k = q.js || 1;
+          x.translate(cx + (q.jx || 0), cy + (q.jy || 0)); x.rotate(q.jr || 0); x.scale(k, k); x.translate(-cx, -cy);
+        }
         if (g.v) {                      // 세로쓰기: 칸 가운데에. 한글·한자는 세우고, 로마자 등은 눕힌다
           x.translate(q.x + q.w / 2, q.y + q.h / 2); if (!upright) x.rotate(Math.PI / 2);
           x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -562,7 +581,7 @@ document.head.appendChild(Object.assign(document.createElement('style'), { textC
 NS.Draw = {
   attach(h){ H = h; },
   attachPanel, attachBar, mount, refresh, renderPanel, renderBar, syncCanvases,
-  down, cursor, hideCursor, bumpSize, layersOf, textVisible, exportPages, compose, textOps,
+  down, cursor, hideCursor, bumpSize, layersOf, textVisible, exportPages, compose, textOps, boxOps, paintText,
   hasLayers: pg => layersOf(pg).some(l => !l.t),
 };
 })();

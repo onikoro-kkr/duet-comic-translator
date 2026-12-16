@@ -543,6 +543,6 @@ const NS = window.DuetOCR = {
   _pagesToText: pagesToText,
   _cfg: CFG,
 };
-const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-type.js').then(() => loadExtra('ocr-draw.js')).then(() => loadExtra('ocr-viewer.js'))]);
+const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-type.js').then(() => loadExtra('ocr-draw.js')).then(() => loadExtra('ocr-fx.js')).then(() => loadExtra('ocr-viewer.js'))]);
 NS._ready = ready;
 })();

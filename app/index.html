@@ -2783,7 +2783,7 @@ function focusSeg(i, smooth=true){
 // ---------- 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y) ----------
 // 작업 하나 = 단계(steps) 묶음. 단계는 문장 필드 변경(fields) 또는 문장 목록 교체(splice)
 const H = { undo: [], redo: [], typing: null };
-const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv', 'rs', 'rsT', 'zo'];   // zo: 글상자 겹침 순서 (레이어에서 끌어 바꾼다)   // rs·rsT: 글상자 안 부분 글자 꾸미기와 그때의 글   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
+const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv', 'rs', 'rsT', 'zo', 'ef'];   // ef: 글자 효과 (뒤틀기·회전·기울기·부분 지우기·잔상·흔들림)   // zo: 글상자 겹침 순서 (레이어에서 끌어 바꾼다)   // rs·rsT: 글상자 안 부분 글자 꾸미기와 그때의 글   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
 const snapSeg = x => Object.fromEntries(SEG_KEYS.map(k => [k, x[k]]));
 const segIndex = id => segs().findIndex(x => x.id === id);
 function histReset(){ H.undo = []; H.redo = []; H.typing = null; renderHistBtns(); }
@@ -3357,7 +3357,7 @@ document.addEventListener('keydown', e => {
   if (ctrl && k.toLowerCase() === 'b') { e.preventDefault(); ACT.navToggle(); return; }
   if (!S.proj) return;
   // 되돌리기 / 다시 실행: 번역 칸이나 빈 곳에서. 제목·검색 같은 다른 입력칸은 그 칸의 기본 동작을 둔다
-  const otherInput = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.classList.contains('tr');
+  const otherInput = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.classList.contains('tr') && !/^(range|checkbox|radio|button|color)$/.test(e.target.type || '');   // 슬라이더·체크 칸에서는 앱의 되돌리기
   if (ctrl && !e.altKey && !otherInput && (e.code === 'KeyZ' || k.toLowerCase() === 'z' || e.code === 'KeyY' || k.toLowerCase() === 'y')) {
     if (e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
