@@ -178,23 +178,33 @@ function toProject(pages){
   return { text: segs.map(x => x.s).join('\n'), segs, lines, chars, conf: chars ? confSum / chars * 100 : 0 };
 }
 
-// ---------- 글자 지우기 (뷰어가 쓴다) ----------
-// 작업자 하나를 띄워 두고 쪽마다 차례로 지운다. boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]
-let eraser = null;
-async function erasePage(canvas, boxes, urls){
-  if (!eraser) {
-    const w = startWorker();
-    eraser = { w, ready: w.call('init', { need: { erase: true }, urls }).catch(e => { eraser = null; w.stop(); throw explain(e); }), chain: Promise.resolve() };
-  }
-  const e = eraser; await e.ready;
-  const job = e.chain.then(async () => {
-    const bm = await createImageBitmap(canvas);
-    return e.w.call('erase', { bitmap: bm, boxes }, [bm]);
+// ---------- 뷰어가 쓰는 작업자 (글자 지우기 · 고른 영역 읽기) ----------
+// 하나를 띄워 두고 일을 차례로 맡긴다. 필요한 모델은 처음 쓸 때 더 불러온다.
+let tool = null;
+async function toolCall(need, urls, op, data, transfer){
+  if (!tool) tool = { w: startWorker(), chain: Promise.resolve(), need: {} };
+  const t = tool;
+  const job = t.chain.then(async () => {
+    if (Object.keys(need).some(k => need[k] && !t.need[k])) {
+      try { await t.w.call('init', { need, urls }); } catch (e) { throw explain(e); }
+      Object.assign(t.need, need);
+    }
+    return t.w.call(op, data(), transfer?.());
   });
-  e.chain = job.catch(() => {});
+  t.chain = job.catch(() => {});
   return job;
 }
-function stopEraser(){ eraser?.w.stop(); eraser = null; }
+// boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]
+async function erasePage(canvas, boxes, urls){
+  const bm = await createImageBitmap(canvas);
+  return toolCall({ erase: true }, urls, 'erase', () => ({ bitmap: bm, boxes }), () => [bm]);
+}
+// 잘라 낸 그림 하나를 일본어 만화 글자로 읽는다 (manga-ocr)
+async function readCrop(canvas, urls){
+  const bm = await createImageBitmap(canvas);
+  return toolCall({ ocr: true }, urls, 'read', () => ({ bitmap: bm }), () => [bm]);
+}
+function stopEraser(){ tool?.w.stop(); tool = null; }
 
-NS.Manga = { recognize, toProject, order, ensureModels, erasePage, stopEraser };
+NS.Manga = { recognize, toProject, order, tidy, ensureModels, erasePage, readCrop, stopEraser };
 })();

@@ -259,6 +259,11 @@ self.onmessage = async ev => {
   const { id, op, bitmap, wantText, rtl, need, urls, boxes } = ev.data;
   try {
     if (op === 'init') return self.postMessage({ id, ok: true, result: await init(need, urls) });
+    if (op === 'read') {
+      const r = await read(bitmap, { x0: 0, y0: 0, x1: bitmap.width, y1: bitmap.height });
+      bitmap.close?.();
+      return self.postMessage({ id, ok: true, result: { ...r, ep } });
+    }
     if (op === 'erase') {
       const r = await erase(bitmap, boxes);
       bitmap.close?.();

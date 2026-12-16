@@ -41,6 +41,8 @@ const css = `
 #scanView .sv-page{position:relative;margin:auto;flex:none;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.22)}
 #scanView .sv-page canvas{display:block;width:100%;height:100%}
 #scanView .sv-stage.cmp{gap:14px}
+#scanView.region .sv-page{cursor:crosshair}
+#scanView .sv-sel{position:absolute;z-index:4;border:2px dashed var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none}
 #scanView .sv-page.orig{margin-right:0}
 #scanView .sv-page.orig + .sv-page{margin-left:0}
 #scanView .sv-tag{position:absolute;left:8px;top:8px;z-index:3;padding:2px 8px;border-radius:10px;background:rgba(0,0,0,.55);color:#fff;font-size:11.5px;pointer-events:none}
@@ -94,6 +96,7 @@ function build(){
       <button class="btn ghost" data-sv="fit" id="svFit"></button>
       <button class="btn ghost" data-sv="out" title="${L('작게 (−)', 'Zoom out (−)')}">−</button>
       <button class="btn ghost" data-sv="in" title="${L('크게 (+)', 'Zoom in (+)')}">＋</button>
+      <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 바로 번역합니다 (효과음·놓친 말풍선 등). Esc로 끝', 'Drag over the page to read and translate that area (sound effects, missed bubbles). Esc to stop')}">${L('영역 번역', 'Translate area')}</button>
       <button class="btn ghost" data-sv="compare" id="svCompare" title="${L('왼쪽에 원본, 오른쪽에 수정본을 나란히 (설정에서 기본값을 정합니다)', 'Original on the left, edited on the right')}">${L('원본', 'Original')}</button>
       <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
       <button class="btn ghost" data-sv="erase" id="svErase" title="${L('번역을 얹을 때 원래 글자를 지우기 모델로 깨끗이 지웁니다 (끄면 흰 상자로 가립니다)', 'Erase the original lettering before placing the translation (off: cover it with white boxes)')}">${L('원래 글자 지우기', 'Erase lettering')}</button>
@@ -128,6 +131,7 @@ function build(){
   });
   el.addEventListener('focusin', e => { const it = e.target.closest?.('.sv-item'); if (it) select(+it.dataset.i, false); });
   $('#svStage', el).addEventListener('wheel', onWheel, { passive: false });
+  $('#svStage', el).addEventListener('mousedown', onRegionDown);
   $('.sv-grip', el).addEventListener('mousedown', e => {
     e.preventDefault();
     const move = ev => { st.side = Math.round(Math.min(innerWidth * 0.6, Math.max(260, innerWidth - ev.clientX))); layout(); };
@@ -207,7 +211,8 @@ function layout(redraw){
   $('#svFit', el).textContent = st.fit === 'page' ? L('쪽 맞춤', 'Fit page') : L('폭 맞춤', 'Fit width');
   $('#svOverlay', el).classList.toggle('on', !!st.overlay);
   $('#svOverlay', el).hidden = !isManga();
-  $('#svCompare', el).classList.toggle('on', compareOn());
+  $('#svCompare', el).classList.toggle('on', compareOn()); $('#svRegion', el).hidden = !isManga();
+  $('#svRegion', el).classList.toggle('on', regionMode); el.classList.toggle('region', regionMode);
   $('#svErase', el).hidden = !isManga() || !st.overlay; $('#svErase', el).classList.toggle('on', !!st.erase);
   el.querySelectorAll('[data-sv="show"]').forEach(b => b.classList.toggle('on', b.dataset.v === st.show));
   const list = $('#svList', el); list.classList.toggle('only-tr', st.show === 'tr'); list.classList.toggle('only-src', st.show === 'src');
@@ -222,7 +227,7 @@ function sizePage(){
   for (const wrap of wraps) { wrap.style.width = Math.max(80, Math.round(w)) + 'px'; wrap.style.height = Math.max(80, Math.round(h)) + 'px'; }
 }
 // 원본 나란히 보기: 설정(기본 끔)을 따르고, 뷰어의 ‘원본’ 버튼으로 이번만 바꿀 수 있다
-let compareOverride = null;
+let compareOverride = null, regionMode = false;
 const compareOn = () => compareOverride ?? !!api?.settings?.scanCompare;
 async function draw(){
   const my = ++seq, stage = $('#svStage', el), sc = scan(); if (!sc) return;
@@ -294,6 +299,62 @@ async function showErased(my){
   const wrap = $('.sv-page:not(.orig)', el); const old = wrap?.querySelector('canvas'); if (!old) return;
   if (old !== ec) wrap.replaceChild(ec, old);
   drawBoxes();
+}
+// ---------- 영역 번역: 끌어 고른 곳을 읽어 목록에 넣고 바로 번역 ----------
+function onRegionDown(e){
+  const wrap = e.target.closest('.sv-page');
+  if (!regionMode || !wrap || e.button !== 0 || !isManga()) return;
+  e.preventDefault();
+  const r = wrap.getBoundingClientRect(), box = document.createElement('div'); box.className = 'sv-sel'; wrap.append(box);
+  const x0 = e.clientX - r.left, y0 = e.clientY - r.top; let x1 = x0, y1 = y0;
+  const put = () => Object.assign(box.style, { left: Math.min(x0, x1) + 'px', top: Math.min(y0, y1) + 'px', width: Math.abs(x1 - x0) + 'px', height: Math.abs(y1 - y0) + 'px' });
+  const move = ev => { x1 = Math.min(r.width, Math.max(0, ev.clientX - r.left)); y1 = Math.min(r.height, Math.max(0, ev.clientY - r.top)); put(); };
+  const up = () => {
+    removeEventListener('mousemove', move); removeEventListener('mouseup', up); box.remove();
+    if (Math.abs(x1 - x0) < 6 || Math.abs(y1 - y0) < 6) return;
+    const k = v => Math.round(v * 1000);
+    regionTranslate([k(Math.min(x0, x1) / r.width), k(Math.min(y0, y1) / r.height), k(Math.max(x0, x1) / r.width), k(Math.max(y0, y1) / r.height)]);
+  };
+  put(); addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
+async function regionTranslate(rb){
+  const c = cur, pg = page, p = proj(); if (!c) return;
+  if (state().running) return api.toast(L('번역이 진행 중입니다. 끝난 뒤에 해 주세요.', 'A translation is running. Try again when it finishes.'));
+  const lang = p.srcLang;
+  // 1) 고른 곳을 잘라 낸다 (가장자리가 잘리지 않게 조금 넓혀서)
+  const W = c.width, H = c.height, pad = 0.01;
+  const sx = Math.max(0, Math.floor((rb[0] / 1000 - pad) * W)), sy = Math.max(0, Math.floor((rb[1] / 1000 - pad) * H));
+  const sw = Math.min(W, Math.ceil((rb[2] / 1000 + pad) * W)) - sx, sh = Math.min(H, Math.ceil((rb[3] / 1000 + pad) * H)) - sy;
+  const crop = document.createElement('canvas'); crop.width = sw; crop.height = sh;
+  crop.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+  const run = $('#svEraseRun', el); run.hidden = false; run.textContent = L('고른 곳을 읽는 중…', 'Reading the area…');
+  let text = '';
+  try {
+    if (lang === 'ja') {          // 일본어: 만화 글씨로 학습한 manga-ocr
+      const urls = await NS.Manga.ensureModels(['ocr'], L('고른 곳의 일본어를 읽으려면 만화 인식 모델이 필요합니다.', 'Reading Japanese needs the comic OCR models.'));
+      if (!urls) return;
+      const r = await NS.Manga.readCrop(crop, urls); text = r.text;
+    } else {                      // 그 밖의 언어: Tesseract (CJK 는 세로로 긴 곳이면 세로쓰기로)
+      const codes = NS._tess.codes[lang]; if (!codes) throw new Error(L('이 언어는 글자 인식을 지원하지 않습니다.', 'OCR is not available for this language.'));
+      const code = codes[1] && sh > sw * 1.3 ? codes[1] : codes[0];
+      const t = await NS._tess.makeWorker(code);
+      try { await t.setParameters({ tessedit_pageseg_mode: '6' }); const big = document.createElement('canvas'), k = Math.min(3, Math.max(1, 900 / Math.max(sw, sh)));
+        big.width = Math.round(sw * k) + 32; big.height = Math.round(sh * k) + 32; const x = big.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, big.width, big.height); x.drawImage(crop, 16, 16, sw * k, sh * k);
+        const { data } = await t.recognize(big); text = NS.Manga.tidy(data.text, /^(ja|zh)/.test(lang)); }
+      finally { await t.terminate().catch(() => {}); }
+    }
+  } catch (e) { api.toast(L('읽지 못했습니다: ', 'Could not read: ') + api.esc(e.message), 'err', 6000); return; }
+  finally { run.hidden = !erasing; if (erasing) run.textContent = L('원래 글자 지우는 중…', 'Erasing the lettering…'); }
+  if (proj() !== p) return;
+  // 2) 이 쪽의 마지막 글 다음에 넣는다 (되돌리기 가능)
+  const sc = scan(), li = sc.L.push([pg, ...rb]) - 1, here = index().get(pg) || [];
+  const at = here.length ? here[here.length - 1] + 1 : segs().findIndex(x => x.ln && sc.L[x.ln[0]] && sc.L[x.ln[0]][0] > pg);
+  const pos = at < 0 ? segs().length : at;
+  const seg = { id: (crypto.randomUUID?.() || String(Date.now() + Math.random())).replace(/-/g, '').slice(0, 8), s: text, t: '', a: '', st: 0, g: 1, h: false, ln: [li, li] };
+  api.commit(L('영역 추가', 'Add area'), tx => tx.splice(pos, 0, [seg]));
+  listKey = ''; syncList(); select(pos);
+  if (!text) { api.toast(L('글자를 찾지 못했습니다. 목록에 빈 칸으로 넣었으니 원문을 직접 적어 주세요.', 'No text found. An empty entry was added — type the source text.'), '', 6000); $(`.sv-item[data-i="${pos}"] .sv-src`, el)?.focus(); return; }
+  api.translate([pos]);
 }
 const boxStyle = (b, grow = 0) => `left:${b[1] / 10 - grow}%;top:${b[2] / 10 - grow}%;width:${(b[3] - b[1]) / 10 + grow * 2}%;height:${(b[4] - b[2]) / 10 + grow * 2}%`;
 function drawBoxes(){
@@ -449,6 +510,7 @@ function onClick(e){
   if (a === 'fit') { st.fit = st.fit === 'page' ? 'width' : 'page'; st.zoom = 1; save(); return layout(true); }
   if (a === 'in' || a === 'out') { st.zoom = Math.min(4, Math.max(0.4, +(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2)).toFixed(3))); save(); return layout(true); }
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
+  if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'erase') { st.erase = !st.erase; save(); layout(true); return draw(); }
   if (a === 'show') { st.show = b.dataset.v; save(); return layout(true); }
@@ -493,6 +555,7 @@ function onKey(e){
     return;
   }
   if (ctrl || e.altKey) return;
+  if (k === 'Escape' && regionMode) { e.preventDefault(); regionMode = false; return layout(); }
   const rtl = !!scan()?.rtl;
   const d = k === 'PageDown' || k === ' ' ? 1 : k === 'PageUp' ? -1 : k === 'ArrowRight' ? (rtl ? -1 : 1) : k === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
   if (d) { e.preventDefault(); return step(d); }
