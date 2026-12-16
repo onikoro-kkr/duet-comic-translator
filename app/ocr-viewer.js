@@ -387,12 +387,35 @@ function pageBoxes(c, pg = page){
   for (const i of index().get(pg) || []) { const ln = s[i].ln; if (!ln || s[i].free) continue; for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === pg) boxes.push([b[1] / 1000 * c.width, b[2] / 1000 * c.height, b[3] / 1000 * c.width, b[4] / 1000 * c.height]); } }
   return { boxes, key: pg + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
 }
+// 지운 그림 디스크 보관: 작품·쪽·글자 칸이 같으면 다시 지우지 않고 바로 읽는다
+async function diskName(key){
+  const b = new TextEncoder().encode('v1|' + (proj()?.id || '') + '|' + key);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', b))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function erasedFromDisk(key){
+  const N = api.Native; if (!N?.eraseCacheGet) return null;
+  try {
+    const buf = await N.eraseCacheGet(await diskName(key)); if (!buf) return null;
+    const bmp = await createImageBitmap(new Blob([buf], { type: 'image/png' }));
+    const out = document.createElement('canvas'); out.width = bmp.width; out.height = bmp.height; out.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
+    out.className = 'erased'; return out;
+  } catch { return null; }
+}
+function erasedToDisk(key, canvas){
+  const N = api.Native; if (!N?.eraseCachePut) return;
+  canvas.toBlob(async b => { try { if (b) await N.eraseCachePut(await diskName(key), new Uint8Array(await b.arrayBuffer())); } catch {} }, 'image/png');
+}
+function keepErased(key, out){
+  erased.set(key, out);
+  while (erased.size > 6) { const [k, old] = erased.entries().next().value; if (old === out) break; old.width = old.height = 0; erased.delete(k); }
+}
 const cleanShown = () => !!$('.sv-page canvas.erased', el);
 const eraseJobs = new Map();   // 지우는 중인 쪽 (같은 쪽을 두 번 지우지 않도록)
 async function showErased(my){
   if (!(st.overlay && st.erase && isManga()) || !cur) return;
   const c = cur, { boxes, key } = pageBoxes(c); if (!boxes.length) return;
   let ec = erased.get(key);
+  if (!ec) { ec = await erasedFromDisk(key); if (ec) keepErased(key, ec); }
   if (!ec) {
     if (!eraseUrls) {
       eraseUrls = await NS.Manga.ensureModels(['ocr', 'erase'], L('말풍선의 원래 글자를 지우고 그 자리에 번역을 얹으려면 지우기 모델이 필요합니다. (만화로 학습한 LaMa — 그림 위 글자도 배경을 되살려 지웁니다)', 'To erase the original lettering and place the translation there, the erasing model is needed (LaMa trained on manga).'));
@@ -406,8 +429,7 @@ async function showErased(my){
         const out = document.createElement('canvas'); out.width = r.bitmap.width; out.height = r.bitmap.height;
         out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.();
         out.className = 'erased'; out.dataset.info = JSON.stringify({ flat: r.flat, ai: r.ai, ms: r.ms, ep: r.ep });
-        erased.set(key, out);
-        while (erased.size > 6) { const [k, old] = erased.entries().next().value; old.width = old.height = 0; erased.delete(k); }
+        keepErased(key, out); erasedToDisk(key, out);
         return out;
       }).finally(() => { eraseJobs.delete(key); if (!--erasing) run.hidden = true; });
       eraseJobs.set(key, job);
@@ -709,13 +731,15 @@ function showReadText(text, rb){
 }
 const boxStyle = (b, grow = 0) => `left:${b[1] / 10 - grow}%;top:${b[2] / 10 - grow}%;width:${(b[3] - b[1]) / 10 + grow * 2}%;height:${(b[4] - b[2]) / 10 + grow * 2}%`;
 // 그 쪽 글상자들의 HTML (화면에도, 내보내기에도 쓴다)
+const byZ = items => { const s = segs(); return [...items].sort((a, b) => (s[a].zo ?? 0) - (s[b].zo ?? 0) || a - b); };
 function boxesHTML(pg, selI, forExport){
   const sc = scan(), items = index().get(pg) || [], s = segs(); let html = '';
   const T = NS.Type;
   let stamped = false;
   if (isManga()) {
-    items.forEach((i, k) => {
-      const x = s[i], b = x.ln && sc.L[x.ln[0]]; if (!b || b[0] !== pg) return;
+    // 겹침 순서(zo)대로 그린다: 뒤에 그린 칸이 위. 번호(목록 순서)는 그대로
+    byZ(items).forEach(i => {
+      const k = items.indexOf(i), x = s[i], b = x.ln && sc.L[x.ln[0]]; if (!b || b[0] !== pg) return;
       if (x.hv && st.overlay) return;                     // 레이어 목록에서 숨긴 글상자
       const on = i === selI ? ' on' : '';
       const text = x.t.trim(), clean = st.overlay && (x.free || st.erase || (!forExport && cleanShown()));   // 글자 지우기를 켰으면 번역 칸은 늘 투명
@@ -1020,11 +1044,11 @@ async function exportParts(pg){
   const sc = scan(), src = await getSrc(), c = await src.canvas(pg, { max: 4096 });
   let base = c;
   if (st.overlay && st.erase && isManga()) {
-    const { boxes, key } = pageBoxes(c, pg), done = erased.get(key);   // 뷰어에서 이미 지운 쪽이면 그대로 쓴다
+    const { boxes, key } = pageBoxes(c, pg), done = erased.get(key) || await erasedFromDisk(key);   // 이미 지운 쪽이면 그대로 쓴다
     if (done) base = done;
     else if (boxes.length) {
       eraseUrls = eraseUrls || await NS.Manga.ensureModels(['ocr', 'erase'], L('글자를 지운 그림으로 내보내려면 지우기 모델이 필요합니다.', 'The erasing model is needed to export erased pages.'));
-      if (eraseUrls) { const r = await NS.Manga.erasePage(c, boxes, eraseUrls); base = document.createElement('canvas'); base.width = r.bitmap.width; base.height = r.bitmap.height; base.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.(); }
+      if (eraseUrls) { const r = await NS.Manga.erasePage(c, boxes, eraseUrls); base = document.createElement('canvas'); base.width = r.bitmap.width; base.height = r.bitmap.height; base.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.(); erasedToDisk(key, base); }
     }
   }
   let text = null;
@@ -1053,7 +1077,9 @@ function exportMenu(btn){
 const drawHooks = {
   api: () => api, scan, segs, proj, page: () => page, st: () => st, save,
   visible: () => open && isManga(), erasedShown: () => cleanShown(),
-  textBoxes: () => isManga() ? itemsHere().filter(i => segs()[i].t?.trim()).map(i => ({ i, text: segs()[i].t, hv: !!segs()[i].hv, sel: i === sel })) : [],
+  // 레이어 목록은 위에 있는 칸부터
+  textBoxes: () => isManga() ? byZ(itemsHere()).reverse().filter(i => segs()[i].t?.trim()).map(i => ({ i, text: segs()[i].t, hv: !!segs()[i].hv, sel: i === sel })) : [],
+  refreshBoxes: () => drawBoxes(),
   selectBox: i => { if (tool !== 'select' && tool !== 'text') setTool('select'); if (!st.overlay) { st.overlay = true; save(); layout(true); draw(); } select(i); },
   healUrls: async () => (eraseUrls = eraseUrls || await NS.Manga.ensureModels(['ocr', 'erase'], L('AI 지우개는 지우기 모델(만화로 학습한 LaMa)을 씁니다.', 'The AI eraser uses the erasing model (LaMa trained on manga).'))),
   redrawText: () => drawBoxes(), tool: () => tool, setTool, prevTool: () => prevTool, exportParts,
@@ -1197,7 +1223,7 @@ function syncList(){
     });
   });
   // 되돌리기 등으로 글자 설정·칸 위치가 바뀌면 다시 그린다
-  const fk = sel + '|' + items.map(i => JSON.stringify([s[i].fx || 0, s[i].bx || 0, s[i].hv || 0])).join();
+  const fk = sel + '|' + items.map(i => JSON.stringify([s[i].fx || 0, s[i].bx || 0, s[i].hv || 0, s[i].zo || 0, s[i].rs || 0])).join();
   if (fk !== fxKey) { const first = !fxKey; fxKey = fk; if (!first) { changed = true; typeBar?.render(); } }
   if (changed && st.overlay) drawBoxes();
 }
@@ -1272,7 +1298,7 @@ async function relink(){
     const got = (sc.names || []).map(n => byName.get(n));
     files = got.length && got.every(Boolean) ? got : files;
     if (files.length !== sc.files.length) return api.toast(`${L('그림 파일 수가 다릅니다. 처음에 쓴 파일을 모두 골라 주세요:', 'The number of images differs. Select all the original files:')} ${api.fmt(sc.files.length)}`, 'err', 6000);
-    const paths = files.map(f => api.Native?.pathForFile?.(f) || '');
+    const paths = files.map(f => f.duetPath || api.Native?.pathForFile?.(f) || '');
     if (paths.every(Boolean)) { sc.files = paths; sc.names = files.map(f => f.name); api.touch(); }
   } else {
     files = files.filter(NS._isPdf).slice(0, 1); if (!files.length) return;

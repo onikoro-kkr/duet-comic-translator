@@ -136,6 +136,7 @@ function attachPanel(host){
   panel = host; panel.className = 'dp'; panel.innerHTML = panelHTML();
   open = H.st().lpOpen !== false;
   panel.addEventListener('click', onPanelClick);
+  panel.addEventListener('mousedown', onPanelDrag);
   panel.addEventListener('dblclick', e => { const r = e.target.closest('.dp-row[data-id]'); if (r && e.target.closest('.dp-name')) rename(r.dataset.id); });
   panel.addEventListener('input', e => {
     if (e.target.dataset.dp !== 'op') return;
@@ -176,7 +177,45 @@ function renderPanel(){
   const a = ls.find(l => l.id === active && !l.t), op = $('[data-dp="op"]', panel);
   op.disabled = !a; op.value = Math.round((a ? a._op ?? a.o ?? 1 : 1) * 100);
 }
+// 레이어·글상자 줄을 끌어 겹침 순서 바꾸기 (포토샵 레이어 패널처럼). 레이어끼리, 글상자끼리만 옮긴다
+let panelDragged = false;
+function onPanelDrag(e){
+  if (e.button !== 0 || e.target.closest('button, input')) return;
+  const row = e.target.closest('.dp-row'); if (!row) return;
+  const kind = row.dataset.box != null ? 'box' : row.dataset.id ? 'layer' : null; if (!kind) return;
+  const list = row.parentElement, sel = kind === 'box' ? '.dp-sub[data-box]' : '.dp-row[data-id]';
+  const y0 = e.clientY; let on = false, mark = null, target = null;
+  const rows = () => [...list.querySelectorAll(sel)];
+  const move = ev => {
+    if (!on) { if (Math.abs(ev.clientY - y0) < 5) return; on = true; row.classList.add('dp-drag'); mark = document.createElement('div'); mark.className = 'dp-mark'; list.append(mark); document.body.classList.add('dp-dragging'); }
+    const rs = rows(); target = rs.length;
+    for (let k = 0; k < rs.length; k++) { const r = rs[k].getBoundingClientRect(); if (ev.clientY < r.top + r.height / 2) { target = k; break; } }
+    const ref = rs[target] || rs[rs.length - 1], rr = ref.getBoundingClientRect(), lr = list.getBoundingClientRect();
+    // 글자 레이어 묶음은 그 아래 글상자 줄까지 한 덩어리
+    let y = rs[target] ? rr.top : (kind === 'layer' && ref.dataset.id === 'text' ? ([...list.querySelectorAll('.dp-sub')].pop() || ref).getBoundingClientRect().bottom : rr.bottom);
+    if (kind === 'layer' && rs[target] && target > 0 && rs[target - 1].dataset.id === 'text') y = rr.top;
+    mark.style.top = (y - lr.top + list.scrollTop - 1) + 'px';
+  };
+  const up = () => {
+    removeEventListener('mousemove', move); removeEventListener('mouseup', up);
+    row.classList.remove('dp-drag'); mark?.remove(); document.body.classList.remove('dp-dragging');
+    if (!on) return;
+    panelDragged = true; setTimeout(() => { panelDragged = false; }, 0);
+    const rs = rows(), from = rs.indexOf(row); if (from < 0 || target == null) return;
+    const order = rs.map(r => kind === 'box' ? +r.dataset.box : r.dataset.id);    // 위에서부터
+    const [it] = order.splice(from, 1); order.splice(target > from ? target - 1 : target, 0, it);
+    if (order.every((v, k) => v === (kind === 'box' ? +rs[k].dataset.box : rs[k].dataset.id))) return;
+    const pg = H.page();
+    if (kind === 'layer') return change(pg, L('레이어 순서', 'Layer order'), d => { const by = new Map(d.ls.map(l => [l.id, l])); const next = order.slice().reverse().map(id => by.get(id)).filter(Boolean); if (next.length === d.ls.length) d.ls = next; });
+    // 글상자: 위에서부터의 순서를 겹침 값(zo)으로 (큰 값이 위)
+    const n = order.length, segs = H.segs();
+    H.api().commit(L('글상자 겹침 순서', 'Text box order'), tx => order.forEach((i, k) => { if (segs[i].zo !== n - k) tx.set(i, { zo: n - k }); }), segs[order[0]]?.id);
+    H.refreshBoxes?.();
+  };
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
 function onPanelClick(e){
+  if (panelDragged) return;
   const b = e.target.closest('[data-dp]'), row = e.target.closest('.dp-row'), pg = H.page();
   const a = b?.dataset.dp;
   if (a === 'tog') { open = !open; H.st().lpOpen = open; H.save(); return renderPanel(); }
@@ -491,6 +530,10 @@ const css = `
 .dp-op{display:inline-flex;align-items:center;gap:4px;color:var(--ink3)}
 .dp-op input{width:80px;accent-color:var(--accent)}
 .dp-list{overflow:auto;padding:0 6px 6px}
+.dp-list{position:relative}
+.dp-row.dp-drag{opacity:.45}
+.dp-mark{position:absolute;left:6px;right:6px;height:2px;background:var(--accent);border-radius:1px;pointer-events:none;z-index:2}
+body.dp-dragging,body.dp-dragging *{cursor:grabbing!important}
 .dp-row{display:flex;align-items:center;gap:4px;height:28px;padding:0 4px;border-radius:6px;cursor:pointer}
 .dp-row:hover{background:var(--hover)}
 .dp-row.on{background:color-mix(in srgb,var(--accent) 18%,transparent)}

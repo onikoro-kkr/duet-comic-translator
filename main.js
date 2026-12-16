@@ -178,6 +178,25 @@ ipcMain.handle('read-path', async (_e, p) => readAsPayload(p));
 // 복사해서 번역: 지시문+원문을 클립보드에 넣고, 채팅 AI의 답을 클립보드에서 읽는다 (사용자가 버튼을 누를 때만)
 ipcMain.handle('clip-write', (_e, t) => { clipboard.writeText(String(t ?? '')); return true; });
 ipcMain.handle('clip-read', () => clipboard.readText());
+// 대사를 지운 그림을 디스크에 남겨 둔다 (껐다 켜도 다시 지우지 않게). 이름은 화면 쪽에서 만든 해시, 400MB를 넘으면 오래된 것부터 지운다
+const eraseDir = () => path.join(app.getPath('userData'), 'erased');
+const okName = n => /^[0-9a-f]{40}$/.test(String(n));
+ipcMain.handle('erase-cache-get', async (_e, name) => {
+  if (!okName(name)) return null;
+  const f = path.join(eraseDir(), name + '.png');
+  try { const b = await fss.promises.readFile(f); fss.promises.utimes(f, new Date(), new Date()).catch(() => {}); return b; } catch { return null; }
+});
+ipcMain.handle('erase-cache-put', async (_e, name, data) => {
+  if (!okName(name)) return false;
+  const dir = eraseDir(); await fss.promises.mkdir(dir, { recursive: true });
+  await fss.promises.writeFile(path.join(dir, name + '.png'), Buffer.from(data));
+  try {
+    const all = await Promise.all((await fss.promises.readdir(dir)).map(async n => { const st = await fss.promises.stat(path.join(dir, n)); return { n, size: st.size, t: st.mtimeMs }; }));
+    let total = all.reduce((a, x) => a + x.size, 0);
+    for (const x of all.sort((a, b) => a.t - b.t)) { if (total <= 400 * 1024 * 1024) break; await fss.promises.rm(path.join(dir, x.n), { force: true }); total -= x.size; }
+  } catch {}
+  return true;
+});
 ipcMain.handle('pending-open', () => { const p = pendingOpen; pendingOpen = null; return p; });
 ipcMain.handle('save-file', async (_e, { path: p, suggestedName, kind, data }) => {
   let target = p;

@@ -1919,7 +1919,7 @@ async function deleteEntry(e){
 }
 // 앱: 경로로 파일 열기 (더블클릭·드래그)
 async function openPath(path){
-  try { const f = await Native.readPath(path); await handleFile(new File([f.data], f.name), { path: f.path, name: f.name }); }
+  try { const f = await Native.readPath(path); const file = new File([f.data], f.name); file.duetPath = f.path; await handleFile(file, { path: f.path, name: f.name }); }   // 경로를 기억해 다시 열 때 원본을 찾는다
   catch (e) { toast(T('파일을 열 수 없습니다: ') + esc(e.message), 'err'); }
 }
 async function openAny(){
@@ -2783,7 +2783,7 @@ function focusSeg(i, smooth=true){
 // ---------- 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y) ----------
 // 작업 하나 = 단계(steps) 묶음. 단계는 문장 필드 변경(fields) 또는 문장 목록 교체(splice)
 const H = { undo: [], redo: [], typing: null };
-const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv', 'rs', 'rsT'];   // rs·rsT: 글상자 안 부분 글자 꾸미기와 그때의 글   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
+const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv', 'rs', 'rsT', 'zo'];   // zo: 글상자 겹침 순서 (레이어에서 끌어 바꾼다)   // rs·rsT: 글상자 안 부분 글자 꾸미기와 그때의 글   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
 const snapSeg = x => Object.fromEntries(SEG_KEYS.map(k => [k, x[k]]));
 const segIndex = id => segs().findIndex(x => x.id === id);
 function histReset(){ H.undo = []; H.redo = []; H.typing = null; renderHistBtns(); }

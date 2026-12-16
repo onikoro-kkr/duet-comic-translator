@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('duetNative', {
   readPath: p => ipcRenderer.invoke('read-path', p),
   pendingOpen: () => ipcRenderer.invoke('pending-open'),
   clipWrite: t => ipcRenderer.invoke('clip-write', t),
+  eraseCacheGet: name => ipcRenderer.invoke('erase-cache-get', name),
+  eraseCachePut: (name, data) => ipcRenderer.invoke('erase-cache-put', name, data),
   clipRead: () => ipcRenderer.invoke('clip-read'),
   saveFile: opts => ipcRenderer.invoke('save-file', opts),
   exportDir: () => ipcRenderer.invoke('export-dir'),

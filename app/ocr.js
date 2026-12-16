@@ -492,7 +492,7 @@ async function run(files, kind, src, o){
   if (!res.text.trim()) { toast(manga ? L('글자를 찾지 못했습니다. 원문 언어가 맞는지 확인해 주세요.', 'No text was found. Check the source language.') : L('글자를 찾지 못했습니다. 원문 언어와 글 방향이 맞는지 확인해 주세요.', 'No text was found. Check the source language and text direction.'), 'err', 7000); return; }
 
   // AI·API 키를 묻지 않고 바로 프로젝트를 만든 뒤 뷰어를 연다. 번역은 뷰어에서 사용자가 시작한다.
-  const paths = files.map(f => api.Native?.pathForFile?.(f) || '');
+  const paths = files.map(f => f.duetPath || api.Native?.pathForFile?.(f) || '');
   const scan = { v: 2, mode: o.mode, kind, name: files[0].name, vertical: !!r.vertical, rtl: manga && o.rtl, pages: [o.pages[0], o.pages[Math.max(0, r.done - 1)]], L: res.lines,
     ...(kind === 'pdf' ? { path: paths[0] } : { files: paths, names: files.map(f => f.name) }) };
   let p;
