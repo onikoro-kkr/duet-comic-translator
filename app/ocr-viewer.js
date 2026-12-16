@@ -52,7 +52,7 @@ const css = `
 #scanView .sv-box.on{outline-color:rgba(232,146,0,.95);background:rgba(255,186,48,.22)}
 #scanView .sv-badge{position:absolute;top:-13px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font:600 11px/18px var(--sans,system-ui);text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 #scanView .sv-hl{position:absolute;background:rgba(255,186,48,.30);outline:1.5px solid rgba(232,146,0,.85);border-radius:2px;pointer-events:none}
-#scanView .sv-ov{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;overflow:visible;background:#fff;color:#111;border-radius:14px;padding:3px;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer;font-family:var(--sans,system-ui)}
+#scanView .sv-ov{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;overflow:visible;background:#fff;color:#111;border-radius:14px;padding:.15em;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer;font-family:var(--sans,system-ui)}
 #scanView .sv-ov.clean{background:transparent;border-radius:0}
 #scanView .sv-ov.src{opacity:.55}
 #scanView .sv-ov.on{cursor:move;outline:1.5px dashed rgba(232,146,0,.95);outline-offset:1px}
@@ -585,7 +585,9 @@ function onBoxDrag(e, o, resize){
   const g0 = !resize && o.dataset.b0 ? JSON.parse(o.dataset.b0) : null;
   const b0 = g0 ? [k(g0[0]), k(g0[1]), k(g0[0] + g0[2]), k(g0[1] + g0[3])] : [k(o.offsetLeft / r.width), k(o.offsetTop / r.height), k((o.offsetLeft + o.offsetWidth) / r.width), k((o.offsetTop + o.offsetHeight) / r.height)];
   const W0 = b0[2] - b0[0], H0 = b0[3] - b0[1], corner = resize && resize.length === 2;
-  const sty0 = ED ? ED.style : T && x ? T.styleOf(x) : null, z0 = sty0?.z || 0;
+  const sty0 = ED ? ED.style : T && x ? T.styleOf(x) : null;
+  // 모서리: 포토샵처럼 비율을 지켜 칸과 글자를 같은 배율로 → 줄 나뉨이 그대로. 자동 크기 칸도 지금 보이는 크기에서 시작
+  const z0 = sty0?.z || (corner ? Math.round(boxZ(o) * 10) / 10 : 0);
   $('.sv-mini', el)?.classList.add('hide');
   const keepHandles = fn => { const rh = [...o.querySelectorAll('.sv-rh, .sv-edge')]; rh.forEach(h => h.remove()); fn(); o.append(...rh); };
   const x0 = e.clientX, y0 = e.clientY; let nb = null, f = 1;
@@ -597,11 +599,12 @@ function onBoxDrag(e, o, resize){
       if (resize.includes('w')) l += dx; if (resize.includes('e')) rr += dx;
       if (resize.includes('n')) t += dy; if (resize.includes('s')) bb += dy;
       let w = Math.max(15, rr - l), h = Math.max(15, bb - t);
-      if (corner && ev.shiftKey) { const q = Math.max(w / W0, h / H0); w = W0 * q; h = H0 * q; }
+      const free = corner && ev.shiftKey;                // Shift: 비율을 풀고 칸만 (글자 크기 그대로)
+      if (corner && !free) { const qw = w / W0, qh = h / H0, q = Math.max(15 / Math.min(W0, H0), Math.abs(qw - 1) >= Math.abs(qh - 1) ? qw : qh); w = W0 * q; h = H0 * q; }
       if (ev.altKey) { const cx = (b0[0] + b0[2]) / 2, cy = (b0[1] + b0[3]) / 2; if (resize.includes('w') || resize.includes('e')) w = Math.max(15, W0 + 2 * Math.abs(w - W0) * Math.sign(w - W0)); if (resize.includes('n') || resize.includes('s')) h = Math.max(15, H0 + 2 * Math.abs(h - H0) * Math.sign(h - H0)); l = cx - w / 2; t = cy - h / 2; }
       else { l = resize.includes('w') ? b0[2] - w : b0[0]; t = resize.includes('n') ? b0[3] - h : b0[1]; }
       nb = [l, t, l + w, t + h];
-      f = corner ? Math.sqrt((w / W0) * (h / H0)) : 1;
+      f = corner && !free ? w / W0 : 1;
     } else { const w = W0, h = H0, nx = Math.max(-w / 2, Math.min(1000 - w / 2, b0[0] + dx)), ny = Math.max(-h / 2, Math.min(1000 - h / 2, b0[1] + dy)); nb = [nx, ny, nx + w, ny + h]; }
     Object.assign(o.style, { left: nb[0] / 10 + '%', top: nb[1] / 10 + '%', width: (nb[2] - nb[0]) / 10 + '%', height: (nb[3] - nb[1]) / 10 + '%' });
     delete o.dataset.b0;
@@ -762,9 +765,11 @@ function fitOv(o, pw, style, k = 1){
 function growToText(o){
   const t = o.querySelector('.tp-txt') || o.firstElementChild, host = o.offsetParent; if (!t || !host) return;
   const sw = [...t.children].reduce((m, c) => Math.max(m, parseFloat(getComputedStyle(c).webkitTextStrokeWidth) || 0), 0);
-  const pad = 3 + sw / 2, W = host.clientWidth, H = host.clientHeight;
+  const pad = Math.min(3 + sw / 2, 1 + parseFloat(getComputedStyle(o).fontSize) * 0.12), W = host.clientWidth, H = host.clientHeight;   // 여백은 글자 크기에 비례 (줄여도 줄 나뉨이 그대로)
   const over = () => {
-    const or = o.getBoundingClientRect(), tr = t.getBoundingClientRect();
+    // 글 상자(블록) 폭이 아니라 실제 글자가 차지한 범위로 잰다 (그래야 칸을 줄일 때 쓸데없이 넓혀 줄이 새로 나뉘지 않는다)
+    const or = o.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(t.querySelector('.t1') || t);
+    const rr = rg.getBoundingClientRect(), tr = rr.width || rr.height ? rr : t.getBoundingClientRect();
     return { x: Math.max(0, or.left - tr.left + pad, tr.right - or.right + pad), y: Math.max(0, or.top - tr.top + pad, tr.bottom - or.bottom + pad), ok: tr.width > 0 && tr.height > 0 };
   };
   let ov = over(); if (!ov.ok || ov.x + ov.y < 1) return;
