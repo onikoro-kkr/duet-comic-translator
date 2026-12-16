@@ -53,10 +53,13 @@ const css = `
 #scanView .sv-badge{position:absolute;top:-13px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font:600 11px/18px var(--sans,system-ui);text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 #scanView .sv-hl{position:absolute;background:rgba(255,186,48,.30);outline:1.5px solid rgba(232,146,0,.85);border-radius:2px;pointer-events:none}
 #scanView .sv-ov{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;background:#fff;color:#111;border-radius:14px;padding:3px;line-height:1.25;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer;font-family:var(--sans,system-ui)}
-#scanView .sv-ov.clean{background:transparent;border-radius:0;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff;font-weight:600}
-#scanView .sv-ov.src{color:#666;font-weight:400}
+#scanView .sv-ov.clean{background:transparent;border-radius:0}
+#scanView .sv-ov.src{opacity:.55}
+#scanView .sv-ov.on{cursor:move;outline:1.5px dashed rgba(232,146,0,.95);outline-offset:1px}
+#scanView .sv-rh{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;border-radius:3px;background:#fff;border:2px solid rgba(232,146,0,.95);cursor:nwse-resize;z-index:2}
+#scanView .sv-stage.pan{cursor:grab}
+#scanView .sv-stage.panning,#scanView .sv-stage.panning *{cursor:grabbing!important}
 #scanView .sv-erase{font-size:12.5px;color:var(--ink3)}
-#scanView .sv-ov.on{box-shadow:0 0 0 2px rgba(232,146,0,.95)}
 #scanView .sv-msg{margin:auto;text-align:center;color:var(--ink3);font-size:13.5px;line-height:1.8}
 #scanView .sv-grip{width:7px;margin:0 -3px;cursor:col-resize;z-index:2;flex:none}
 #scanView .sv-side{flex:none;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-width:0}
@@ -108,8 +111,9 @@ function build(){
       <button class="btn line" data-sv="trPage" id="svTrPage"></button>
       <button class="btn primary" data-sv="trAll" id="svTrAll"></button>
       <span class="sv-sep"></span>
-      <button class="btn ghost" data-sv="editor" title="${L('이 작업을 원래의 교정 화면에서 열기', 'Open this project in the editing workspace')}">${L('교정 화면', 'Editor')}</button>
+      <button class="btn ghost" data-sv="editor" title="${L('문장을 목록으로 보며 고치는 화면. 돌아올 때는 위쪽 ‘만화 뷰어로 돌아가기’를 누르세요', 'Edit sentences as a list. To come back, press “Back to comic viewer” at the top')}">${L('문장 목록 화면', 'Sentence list')}</button>
     </div>
+    <div id="svType" hidden></div>
     <div class="sv-body">
       <div class="sv-stage" id="svStage"></div>
       <div class="sv-grip"></div>
@@ -131,7 +135,9 @@ function build(){
   });
   el.addEventListener('focusin', e => { const it = e.target.closest?.('.sv-item'); if (it) select(+it.dataset.i, false); });
   $('#svStage', el).addEventListener('wheel', onWheel, { passive: false });
-  $('#svStage', el).addEventListener('mousedown', onRegionDown);
+  $('#svStage', el).addEventListener('mousedown', onStageDown);
+  $('#svStage', el).addEventListener('dblclick', e => { const o = e.target.closest('.sv-ov'); if (o) focusItem(+o.dataset.i); });
+  typeBar = NS.Type?.bar($('#svType', el), typeCtx);
   $('.sv-grip', el).addEventListener('mousedown', e => {
     e.preventDefault();
     const move = ev => { st.side = Math.round(Math.min(innerWidth * 0.6, Math.max(260, innerWidth - ev.clientX))); layout(); };
@@ -214,9 +220,11 @@ function layout(redraw){
   $('#svCompare', el).classList.toggle('on', compareOn()); $('#svRegion', el).hidden = !isManga();
   $('#svRegion', el).classList.toggle('on', regionMode); el.classList.toggle('region', regionMode);
   $('#svErase', el).hidden = !isManga() || !st.overlay; $('#svErase', el).classList.toggle('on', !!st.erase);
+  $('#svType', el).hidden = !(isManga() && st.overlay && NS.Type);
   el.querySelectorAll('[data-sv="show"]').forEach(b => b.classList.toggle('on', b.dataset.v === st.show));
   const list = $('#svList', el); list.classList.toggle('only-tr', st.show === 'tr'); list.classList.toggle('only-src', st.show === 'src');
   if (redraw) { sizePage(); drawBoxes(); list.querySelectorAll('textarea').forEach(grow); }
+  const stg = $('#svStage', el); stg.classList.toggle('pan', stg.scrollWidth > stg.clientWidth + 1 || stg.scrollHeight > stg.clientHeight + 1);
 }
 function sizePage(){
   const stage = $('#svStage', el), wraps = stage ? [...stage.querySelectorAll('.sv-page')] : []; if (!wraps.length || !cur) return;
@@ -301,6 +309,52 @@ async function showErased(my){
   drawBoxes();
 }
 // ---------- 영역 번역: 끌어 고른 곳을 읽어 목록에 넣고 바로 번역 ----------
+// 쪽 그림 위에서 누르기: 영역 고르기 / 고른 칸 옮기기·크기 바꾸기 / 확대한 그림 끌어서 보기
+let dragged = false;
+function onStageDown(e){
+  if (regionMode && e.button === 0) return onRegionDown(e);
+  const stage = $('#svStage', el);
+  const ov = e.target.closest('.sv-ov.on'), rh = e.target.closest('.sv-rh');
+  if (e.button === 0 && ov && !compareOrig(e)) return onBoxDrag(e, ov, !!rh);
+  // 끌어서 보기: 왼쪽 버튼(조금 움직이면) 또는 가운데 버튼
+  if (e.button !== 0 && e.button !== 1) return;
+  if (e.button === 0 && e.target.closest('.sv-msg, button, input')) return;
+  if (stage.scrollWidth <= stage.clientWidth + 1 && stage.scrollHeight <= stage.clientHeight + 1) return;
+  if (e.button === 1) e.preventDefault();
+  const x0 = e.clientX, y0 = e.clientY, sl = stage.scrollLeft, stp = stage.scrollTop; let on = false;
+  const move = ev => {
+    if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    on = true; stage.classList.add('panning');
+    stage.scrollLeft = sl - (ev.clientX - x0); stage.scrollTop = stp - (ev.clientY - y0);
+  };
+  const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); stage.classList.remove('panning'); if (on) dragged = true; setTimeout(() => { dragged = false; }, 0); };
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
+const compareOrig = e => !!e.target.closest('.sv-page.orig');
+// 고른 번역 칸 옮기기(본체) · 크기 바꾸기(오른쪽 아래 손잡이). 손을 떼면 되돌리기 한 번으로 기록
+function onBoxDrag(e, o, resize){
+  e.preventDefault(); e.stopPropagation();
+  const layer = o.parentElement, r = layer.getBoundingClientRect(), i = +o.dataset.i, x = segs()[i];
+  const k = v => Math.round(v * 1000);
+  const b0 = [k(o.offsetLeft / r.width), k(o.offsetTop / r.height), k((o.offsetLeft + o.offsetWidth) / r.width), k((o.offsetTop + o.offsetHeight) / r.height)];
+  const x0 = e.clientX, y0 = e.clientY; let nb = null;
+  const move = ev => {
+    const dx = k((ev.clientX - x0) / r.width), dy = k((ev.clientY - y0) / r.height);
+    if (!nb && Math.abs(dx) + Math.abs(dy) < 3) return;
+    if (resize) nb = [b0[0], b0[1], Math.max(b0[0] + 15, Math.min(1000, b0[2] + dx)), Math.max(b0[1] + 15, Math.min(1000, b0[3] + dy))];
+    else { const w = b0[2] - b0[0], h = b0[3] - b0[1], nx = Math.max(-w / 2, Math.min(1000 - w / 2, b0[0] + dx)), ny = Math.max(-h / 2, Math.min(1000 - h / 2, b0[1] + dy)); nb = [nx, ny, nx + w, ny + h]; }
+    Object.assign(o.style, { left: nb[0] / 10 + '%', top: nb[1] / 10 + '%', width: (nb[2] - nb[0]) / 10 + '%', height: (nb[3] - nb[1]) / 10 + '%' });
+    if (resize) fitOv(o, r.width);
+  };
+  const up = () => {
+    removeEventListener('mousemove', move); removeEventListener('mouseup', up);
+    if (!nb) return;
+    dragged = true; setTimeout(() => { dragged = false; }, 0);
+    api.commit(resize ? L('칸 크기', 'Resize box') : L('칸 옮기기', 'Move box'), tx => tx.set(i, { bx: nb.map(Math.round) }), x.id);
+    drawBoxes();
+  };
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
 function onRegionDown(e){
   const wrap = e.target.closest('.sv-page');
   if (!regionMode || !wrap || e.button !== 0 || !isManga()) return;
@@ -360,28 +414,57 @@ const boxStyle = (b, grow = 0) => `left:${b[1] / 10 - grow}%;top:${b[2] / 10 - g
 function drawBoxes(){
   const layer = $('.sv-layer', el), sc = scan(); if (!layer || !sc) return;
   const items = itemsHere(), s = segs(); let html = '';
+  const T = NS.Type;
+  let stamped = false;
   if (isManga()) {
     items.forEach((i, k) => {
-      const b = s[i].ln && sc.L[s[i].ln[0]]; if (!b || b[0] !== page) return;
+      const x = s[i], b = x.ln && sc.L[x.ln[0]]; if (!b || b[0] !== page) return;
       const on = i === sel ? ' on' : '';
-      const clean = st.overlay && cleanShown();
-      if (clean) html += `<div class="sv-ov clean${s[i].t.trim() ? '' : ' src'}${on}" data-i="${i}" style="${boxStyle(b, 1.8)}">${api.esc(s[i].t.trim() || s[i].s)}</div>`;
-      else if (st.overlay && s[i].t.trim()) html += `<div class="sv-ov${on}" data-i="${i}" style="${boxStyle(b, 1.8)}">${api.esc(s[i].t)}</div>`;
+      const text = x.t.trim(), clean = st.overlay && (st.erase || cleanShown());   // 글자 지우기를 켰으면 번역 칸은 늘 투명
+      if (st.overlay && (text || clean)) {
+        // 처음 얹는 칸은 ‘지금 글자 설정’으로 시작한다 (그 뒤 설정을 바꿔도 이 칸은 그대로)
+        if (T && !x.fx && text) { x.fx = T.cur(); stamped = true; }
+        const box = x.bx ? `left:${x.bx[0] / 10}%;top:${x.bx[1] / 10}%;width:${(x.bx[2] - x.bx[0]) / 10}%;height:${(x.bx[3] - x.bx[1]) / 10}%` : boxStyle(b, 1.8);
+        html += `<div class="sv-ov${clean ? ' clean' : ''}${text ? '' : ' src'}${on}" data-i="${i}" style="${box}">${T ? T.textHTML(text || x.s) : api.esc(text || x.s)}${on ? '<i class="sv-rh" title="' + api.esc(L('끌어서 칸 크기 바꾸기', 'Drag to resize')) + '"></i>' : ''}</div>`;
+      }
       else html += `<div class="sv-box${on}" data-i="${i}" style="${boxStyle(b, 0.6)}"><span class="sv-badge" style="${sc.rtl ? 'right' : 'left'}:-13px">${k + 1}</span></div>`;
     });
   } else {
     const ln = sel >= 0 ? linesOf(sel) : null;
     if (ln) for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === page) html += `<div class="sv-hl" style="${boxStyle(b, 0.35)}"></div>`; }
   }
+  if (stamped) api.touch?.();
   layer.innerHTML = html;
-  // 얹은 번역문은 상자에 들어가도록 글자 크기를 줄인다
-  layer.querySelectorAll('.sv-ov').forEach(o => {
-    const top = Math.min(26, Math.max(10, o.clientHeight * 0.2)), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
-    const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= 1; o.style.fontSize = fs + 'px'; } return !over(); };
-    o.style.overflowWrap = 'normal';                       // 먼저 낱말을 쪼개지 않고 맞춰 보고, 안 되면 쪼갠다
-    if (!fit(11)) { o.style.overflowWrap = 'anywhere'; fit(8); }
-  });
+  const pw = layer.clientWidth || 800;
+  layer.querySelectorAll('.sv-ov').forEach(o => fitOv(o, pw));
 }
+// 글자 설정을 입히고, 크기가 ‘자동’(0)이면 칸에 들어가도록 글자 크기를 맞춘다
+function fitOv(o, pw, style){
+  const x = segs()[+o.dataset.i], T = NS.Type;
+  const stl = style || (T ? T.styleOf(x) : null);
+  if (stl) T.applyCss(o, stl, pw);
+  if (stl?.z) return;
+  const top = Math.min(26, Math.max(10, o.clientHeight * 0.2)), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
+  const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= 1; o.style.fontSize = fs + 'px'; } return !over(); };
+  o.style.overflowWrap = 'normal';                       // 먼저 낱말을 쪼개지 않고 맞춰 보고, 안 되면 쪼갠다
+  if (!fit(11)) { o.style.overflowWrap = 'anywhere'; fit(8); }
+}
+// ---------- 글자 설정 막대 (ocr-type.js) ----------
+let typeBar = null;
+const typeCtx = {
+  get(){ const x = sel >= 0 && st.overlay ? segs()[sel] : null; return x && x.t?.trim() ? { style: NS.Type.styleOf(x), n: 1 } : { style: NS.Type.cur(), n: 0 }; },
+  apply(patch, whole){
+    const T = NS.Type, { style, n } = typeCtx.get(), next = T.clean(whole ? patch : { ...style, ...patch });
+    if (n) { const x = segs()[sel]; api.commit(L('글자 설정', 'Text style'), tx => tx.set(sel, { fx: next }), x.id); }
+    T.setCur(next);                    // 마지막으로 쓴 설정을 이어서 쓴다 (껐다 켜도 유지)
+    drawBoxes(); typeBar?.render();
+  },
+  preview(patch){
+    if (sel < 0) return;
+    const o = $(`.sv-ov[data-i="${sel}"]`, el); if (!o) return;
+    fitOv(o, $('.sv-layer', el).clientWidth, NS.Type.clean({ ...typeCtx.get().style, ...patch }));
+  },
+};
 function grow(ta){ if (!ta.offsetParent) return; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
 function drawList(items){
   const list = $('#svList', el), s = segs(), esc = api.esc;
@@ -415,8 +498,12 @@ function syncList(){
       if (ta !== document.activeElement && ta.value !== v) { ta.value = v; grow(ta); changed = true; }
     });
   });
+  // 되돌리기 등으로 글자 설정·칸 위치가 바뀌면 다시 그린다
+  const fk = sel + '|' + items.map(i => JSON.stringify([s[i].fx || 0, s[i].bx || 0])).join();
+  if (fk !== fxKey) { const first = !fxKey; fxKey = fk; if (!first) { changed = true; typeBar?.render(); } }
   if (changed && st.overlay) drawBoxes();
 }
+let fxKey = '';
 function syncTop(){
   const p = proj(), s = segs(), ps = pages(), here = itemsHere(); let all = 0, mine = 0;
   for (let i = 0; i < s.length; i++) if (s[i].st === 0) all++;
@@ -446,14 +533,14 @@ function tick(){
 function goTo(no){
   const ps = pages(); if (!ps.includes(no) || no === page) { topKey = ''; return syncTop(); }
   document.activeElement?.blur?.();
-  page = no; sel = -1; draw();
+  page = no; sel = -1; typeBar?.render(); draw();
 }
 function step(d){ const ps = pages(), k = ps.indexOf(page) + d; if (k >= 0 && k < ps.length) goTo(ps[k]); }
 function select(i, scroll = true){
   if (i === sel) return;
   sel = i;
   el.querySelectorAll('.sv-item').forEach(it => it.classList.toggle('on', +it.dataset.i === i));
-  drawBoxes();
+  drawBoxes(); typeBar?.render();
   if (scroll) $(`.sv-item[data-i="${i}"]`, el)?.scrollIntoView({ block: 'nearest' });
   else $('.sv-page .on, .sv-hl', el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -496,7 +583,10 @@ async function relink(){
 function onClick(e){
   const b = e.target.closest('[data-sv]'), a = b?.dataset.sv;
   if (!a) {
-    const hit = e.target.closest('.sv-box, .sv-ov'); if (hit) return focusItem(+hit.dataset.i);
+    if (dragged) { dragged = false; return; }          // 끌어서 옮긴 뒤의 클릭은 무시
+    const ov = e.target.closest('.sv-ov'); if (ov) return select(+ov.dataset.i);   // 칸 고르기 (두 번 누르면 글 고치기)
+    const hit = e.target.closest('.sv-box'); if (hit) return focusItem(+hit.dataset.i);
+    if (sel >= 0 && st.overlay && e.target.closest('.sv-page')) { sel = -1; el.querySelectorAll('.sv-item.on').forEach(it => it.classList.remove('on')); drawBoxes(); typeBar?.render(); return; }
     const own = e.target.closest('.sv-item'); if (own) return select(+own.dataset.i, false);
     const wrap = e.target.closest('.sv-page');
     if (wrap && !isManga()) { const r = wrap.getBoundingClientRect(), i = pickLine((e.clientX - r.left) / r.width * 1000, (e.clientY - r.top) / r.height * 1000); if (i >= 0) focusItem(i); }
@@ -508,7 +598,7 @@ function onClick(e){
   if (a === 'prev') return step(-1);
   if (a === 'next') return step(1);
   if (a === 'fit') { st.fit = st.fit === 'page' ? 'width' : 'page'; st.zoom = 1; save(); return layout(true); }
-  if (a === 'in' || a === 'out') { st.zoom = Math.min(4, Math.max(0.4, +(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2)).toFixed(3))); save(); return layout(true); }
+  if (a === 'in' || a === 'out') return zoomAt(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2));
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
@@ -530,8 +620,22 @@ function onClick(e){
   const idx = (a === 'trAll' ? s.map((_, k) => k) : itemsHere()).filter(k => s[k].st === 0);
   if (idx.length) api.translate(idx);
 }
+// 확대·축소: 마우스가 가리키던 그림 위치가 그대로 마우스 밑에 오도록 스크롤을 맞춘다
+function zoomAt(z, cx, cy){
+  const stage = $('#svStage', el), wrap = $('.sv-page:not(.orig)', el);
+  z = Math.min(8, Math.max(0.4, +z.toFixed(3)));
+  if (z === st.zoom) return;
+  const sr = stage.getBoundingClientRect();
+  if (cx == null) { cx = sr.left + sr.width / 2; cy = sr.top + sr.height / 2; }
+  const r0 = wrap?.getBoundingClientRect(), fx = r0 ? (cx - r0.left) / r0.width : 0.5, fy = r0 ? (cy - r0.top) / r0.height : 0.5;
+  st.zoom = z; save(); layout(true);
+  const r1 = wrap?.getBoundingClientRect(); if (!r1) return;
+  stage.scrollLeft += r1.left + fx * r1.width - cx;
+  stage.scrollTop += r1.top + fy * r1.height - cy;
+  stage.classList.toggle('pan', stage.scrollWidth > stage.clientWidth + 1 || stage.scrollHeight > stage.clientHeight + 1);
+}
 function onWheel(e){
-  if (e.ctrlKey) { e.preventDefault(); st.zoom = Math.min(4, Math.max(0.4, +(st.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)).toFixed(3))); save(); return layout(true); }
+  if (e.ctrlKey) { e.preventDefault(); return zoomAt(st.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX, e.clientY); }
   // 쪽이 화면에 다 들어와 있으면 휠로 쪽을 넘긴다
   const stage = e.currentTarget;
   if (stage.scrollHeight > stage.clientHeight + 2 || Math.abs(e.deltaY) < 4) return;
@@ -547,6 +651,15 @@ function onKey(e){
   if (ctrl && !field && /^[zy]$/i.test(k)) return;
   e.stopPropagation();
   if (e.isComposing || e.keyCode === 229) return;
+  // Alt+1~9: 단축키로 저장한 글자 설정, Alt+0: 기본 글자 설정 (글을 고치는 중에도)
+  if (e.altKey && !ctrl && /^Digit[0-9]$/.test(e.code) && NS.Type && isManga() && st.overlay) {
+    e.preventDefault();
+    const n = +e.code.slice(5);
+    if (n === 0) typeCtx.apply(NS.Type.def(), true);
+    else if (!NS.Type.applyPreset(n - 1, typeCtx)) api.toast(L(`Alt+${n}에 저장한 글자 설정이 없습니다. 글자 막대의 ‘＋ 단축키로 저장’으로 만드세요.`, `No style saved on Alt+${n}. Use “＋ Save as shortcut” in the text bar.`));
+    return;
+  }
+  if (k === 'Escape' && !field && sel >= 0 && st.overlay) { e.preventDefault(); sel = -1; el.querySelectorAll('.sv-item.on').forEach(it => it.classList.remove('on')); drawBoxes(); typeBar?.render(); return; }
   if (field) {
     if (k === 'Escape') { e.preventDefault(); t.blur(); }
     else if (k === 'PageDown' || k === 'PageUp') { e.preventDefault(); step(k === 'PageDown' ? 1 : -1); }
@@ -560,10 +673,10 @@ function onKey(e){
   const d = k === 'PageDown' || k === ' ' ? 1 : k === 'PageUp' ? -1 : k === 'ArrowRight' ? (rtl ? -1 : 1) : k === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
   if (d) { e.preventDefault(); return step(d); }
   if (k === 'Home' || k === 'End') { e.preventDefault(); const ps = pages(); return goTo(k === 'Home' ? ps[0] : ps[ps.length - 1]); }
-  if (k === '+' || k === '=' || k === '-') { e.preventDefault(); st.zoom = Math.min(4, Math.max(0.4, +(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)).toFixed(3))); save(); layout(true); }
+  if (k === '+' || k === '=' || k === '-') { e.preventDefault(); zoomAt(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)); }
 }
 
-NS.Viewer = { init(){ api = NS._api(); }, show, hide, isOpen: () => open, _state: () => ({ page, sel, pages: pages() }) };
+NS.Viewer = { init(){ api = NS._api(); }, show, hide, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
 // 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
 NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();

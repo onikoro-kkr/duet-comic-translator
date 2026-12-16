@@ -481,3 +481,23 @@
 480	Lebih besar
 481	Kotak kalimat dan teks membesar bersama. Bawaan 100% (•) · juga Ctrl + roda mouse
 482	Teks lebih besar / kecil / bawaan
+483	Pembaruan otomatis
+484	Jika aktif, aplikasi memeriksa versi baru setiap kali dibuka dan langsung memperbarui, serta terus memeriksa selama terbuka. Jika nonaktif, pemeriksaan hanya saat Anda menekan “Periksa pembaruan” dan pemasangan hanya saat Anda menekan “Perbarui”.
+485	Pembaruan otomatis aktif. Diperiksa saat dibuka dan selama aplikasi berjalan.
+486	Pembaruan otomatis nonaktif. Hanya diperiksa saat menekan “Periksa pembaruan”.
+487	Ada pembaruan
+488	Versi v{v} sudah rilis, aplikasi sedang diperbarui. Aplikasi akan dimulai ulang setelah unduhan selesai.
+489	Unduhan selesai. Memulai ulang untuk memperbarui dalam {n} dtk.
+490	Ada pembaruan baru
+491	Versi v{v} sudah diunduh. Silakan perbarui. Jika tidak sekarang, akan dipasang saat aplikasi ditutup.
+492	Versi v{v} sudah rilis. Untuk versi portabel, unduh file baru dari halaman unduhan lalu ganti.
+493	Mengunduh… {p}%
+494	Mulai ulang sekarang
+495	Nanti
+496	Back to comic viewer
+497	Return to the screen with the pages and translations side by side
+498	Comic viewer
+499	Show the original side by side — original on the left, edited (erased + translation) on the right
+500	When off, only one page is shown. You can also toggle it with the “Original” button in the viewer.
+501	Default style for translated text
+502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.

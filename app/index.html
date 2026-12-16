@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Duet — 만화 번역</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600;700&family=Noto+Serif+JP:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="vendor/fonts/fonts.css"><!-- 글꼴은 앱 안에 들어 있다: 인터넷에서 받지 않는다 -->
 <style>
 :root{
   /* Duet 만화 번역 — 스튜디오 보라·분홍 (Duet 소설 번역의 종이색·주황과 한눈에 구분되도록) */
@@ -114,6 +111,7 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .rc .t{font-family:var(--serif);font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rc .s{font-size:11.5px;color:var(--ink3);margin:4px 0 10px}
 .rc .mini{height:4px}
+header.top .back-viewer{height:32px;padding:0 14px;font-size:13px;flex:none;white-space:nowrap}
 header.top{display:flex;align-items:center;gap:12px;padding:0 14px 0 14px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
 .brand{display:flex;align-items:center;gap:9px;font-family:var(--serif);font-weight:700;font-size:19px;letter-spacing:-.01em;white-space:nowrap}
 .brand svg{width:30px;height:30px}
@@ -795,10 +793,7 @@ let AnthropicCtor = null;
 async function anthropicClient(key){
   if (!AnthropicCtor) {
     const g = window.AnthropicSDK; AnthropicCtor = g?.default || g?.Anthropic || null;   // 앱에 내장된 SDK
-    if (!AnthropicCtor) {
-      try { const m = await import('https://esm.sh/@anthropic-ai/sdk'); AnthropicCtor = m.default || m.Anthropic; }
-      catch { throw new Error(T('Anthropic SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.')); }
-    }
+    if (!AnthropicCtor) throw new Error(T('Anthropic SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.'));   // 외부에서 코드를 받아 오지 않는다
   }
   return new AnthropicCtor({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 3, fetch: netFetch });
 }
@@ -1682,7 +1677,8 @@ async function openLibEntry(id){
   const e = S.lib.find(x => x.id === id); if (!e || S.proj?.id === id) return;
   if (S.running) { if (!(await confirmBox(T('번역 진행 중'), T('AI 번역이 진행 중입니다. 중지하고 다른 기록을 열까요?'), T('중지하고 열기')))) return; stopTranslate(); }
   await flushSave();
-  try { loadProject(await Lib.read(e), e.path); } catch (err) { toast(T('기록을 열 수 없습니다: ') + esc(err.message), 'err'); refreshLib(); }
+  try { loadProject(await Lib.read(e), e.path); } catch (err) { toast(T('기록을 열 수 없습니다: ') + esc(err.message), 'err'); refreshLib(); return; }
+  if (S.proj?.scan?.L) window.DuetOCR?.Viewer?.show();     // 만화·스캔본 작업은 만화 뷰어로 바로 연다
 }
 async function setUiLang(c){
   if (c === UI_LANG) return;
@@ -2204,12 +2200,14 @@ function openSettings(focusKey=false){
           <label class="fld"><span>${T('페이지당 문장 수')}</span><select class="inp" id="stPage">${[20,40,60,100].map(n => `<option ${n==settings.pageSize?'selected':''}>${n}</option>`).join('')}</select></label>
         </div>
       </div>
-      <div class="sec"><div class="sec-t">만화 뷰어</div>
-        <label class="chk"><input type="checkbox" id="stCompare" ${settings.scanCompare ? 'checked' : ''}> 원본 나란히 보기 — 왼쪽에 원본, 오른쪽에 수정본(지운 그림 + 번역)</label>
-        <small style="display:block;margin-top:4px;color:var(--ink3)">끄면 지금처럼 한 화면만 띄웁니다. 뷰어 위쪽의 ‘원본’ 버튼으로도 바로 켜고 끌 수 있습니다.</small>
+      <div class="sec"><div class="sec-t">${T('만화 뷰어')}</div>
+        <label class="chk"><input type="checkbox" id="stCompare" ${settings.scanCompare ? 'checked' : ''}> ${T('원본 나란히 보기 — 왼쪽에 원본, 오른쪽에 수정본(지운 그림 + 번역)')}</label>
+        <small style="display:block;margin-top:4px;color:var(--ink3)">${T('끄면 지금처럼 한 화면만 띄웁니다. 뷰어 위쪽의 ‘원본’ 버튼으로도 바로 켜고 끌 수 있습니다.')}</small>
+        ${window.DuetOCR?.Type ? `<div class="fld" style="margin-top:14px"><span>${T('번역 글자 기본 설정')}</span>${window.DuetOCR.Type.defHTML()}<small>${T('말풍선에 얹는 번역 글자의 기본 모양입니다. 뷰어의 글자 막대에서 바꾼 설정은 다음 칸에도 이어지고, ‘기본값으로’(Alt+0)를 누르면 여기 설정으로 돌아갑니다. 바로 적용됩니다.')}</small></div>` : ''}
       </div>${Native ? updSecHTML() : ''}`,
     foot:`<button class="btn line" id="stTest" ${Native ? '' : 'style="margin-right:auto"'}>${ic('spark')}${T('연결 테스트')}</button>${Native ? `<button class="btn line" id="upCheck" style="margin-right:auto"></button>` : ''}<button class="btn line" data-close>${T('닫기')}</button><button class="btn primary" id="stSave">${ic('check')}${T('적용')}</button>`,
     onMount:(el, close) => {
+      window.DuetOCR?.Type?.bindDef(el);
       const au = $('#stAutoUpd', el);
       if (au) au.onchange = async () => {
         const on = await Native.setAutoUpdate(au.checked);
@@ -2600,7 +2598,7 @@ function focusSeg(i, smooth=true){
 // ---------- 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y) ----------
 // 작업 하나 = 단계(steps) 묶음. 단계는 문장 필드 변경(fields) 또는 문장 목록 교체(splice)
 const H = { undo: [], redo: [], typing: null };
-const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h'];
+const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx'];   // fx·bx: 만화 뷰어의 글자 설정·칸 위치
 const snapSeg = x => Object.fromEntries(SEG_KEYS.map(k => [k, x[k]]));
 const segIndex = id => segs().findIndex(x => x.id === id);
 function histReset(){ H.undo = []; H.redo = []; H.typing = null; renderHistBtns(); }
@@ -2885,6 +2883,7 @@ function projectHTML(){
       <span class="save-state" id="saveState"></span>
       <div class="progress-wrap" id="prog"></div>
       <div class="tb" id="tb"></div>
+      ${S.proj.scan?.L ? `<button class="btn primary back-viewer" data-act="backViewer" title="${T('만화 그림과 번역을 나란히 보는 화면으로 돌아갑니다')}">← ${T('만화 뷰어로 돌아가기')}</button>` : ''}
     </header>
     <div class="work ${settings.panelOff ? 'panel-off' : ''}" id="work">
       <main class="edit" id="edit"><div class="col" id="col"></div></main>
@@ -3081,7 +3080,7 @@ function showKeys(){
 }
 
 // 추가 기능(스캔본·만화 뷰어 — app/ocr.js, ocr-manga.js, ocr-viewer.js)에 넘겨주는 앱 도구
-window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
+window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, promptBox, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
   translate: idx => runTranslate(idx), retranslate: idx => runTranslate(idx, T('재번역')), stop: () => stopTranslate(true), touch: () => { S.dirty = true; persist(); },
   home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id),
   createProject: async (o, extend) => { await flushSave(); if (S.running) stopTranslate(); const p = newProject(o); extend?.(p); loadProject(p); S.dirty = true; await persist(); return p; } });
@@ -3111,6 +3110,7 @@ const ACT = {
   del: b => deleteSeg(+b.dataset.i),
   resumeRun: () => resumeRun(),
   installUpdate: () => installUpdate(),
+  backViewer: () => window.DuetOCR?.Viewer?.show(),
   zoomMenu: b => zoomMenu(b),
   updatePage: () => updatePageAct(),
   ruby: () => toggleRuby(),

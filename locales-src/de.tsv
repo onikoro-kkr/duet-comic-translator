@@ -481,3 +481,23 @@
 480	Größer
 481	Satzfelder und Text wachsen gemeinsam. Standard 100 % (•) · auch mit Strg + Mausrad
 482	Text größer / kleiner / Standard
+483	Automatische Updates
+484	Wenn aktiviert, sucht die App bei jedem Start nach einer neuen Version, aktualisiert sofort und prüft auch während der Nutzung regelmäßig. Wenn deaktiviert, wird nur beim Klick auf „Nach Updates suchen“ geprüft und erst beim Klick auf „Aktualisieren“ installiert.
+485	Automatische Updates aktiviert. Beim Start und während der Nutzung wird nach neuen Versionen gesucht.
+486	Automatische Updates deaktiviert. Es wird nur beim Klick auf „Nach Updates suchen“ geprüft.
+487	Update verfügbar
+488	Version v{v} ist erschienen, die App wird jetzt aktualisiert. Nach dem Download startet sie neu.
+489	Download abgeschlossen. Neustart zum Aktualisieren in {n} s.
+490	Ein neues Update ist da
+491	Version v{v} wurde heruntergeladen. Bitte aktualisieren. Sonst wird sie beim Schließen der App installiert.
+492	Version v{v} ist erschienen. Bei der portablen Version die neue Datei auf der Download-Seite holen und ersetzen.
+493	Wird geladen… {p} %
+494	Jetzt neu starten
+495	Später
+496	Back to comic viewer
+497	Return to the screen with the pages and translations side by side
+498	Comic viewer
+499	Show the original side by side — original on the left, edited (erased + translation) on the right
+500	When off, only one page is shown. You can also toggle it with the “Original” button in the viewer.
+501	Default style for translated text
+502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.

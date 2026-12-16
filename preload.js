@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('duetNative', {
   installUpdate: () => ipcRenderer.invoke('update-install'),
   checkUpdate: () => ipcRenderer.invoke('update-check'),
   downloadUpdate: () => ipcRenderer.invoke('update-download'),
+  listFonts: () => ipcRenderer.invoke('list-fonts'),
   updateState: () => ipcRenderer.invoke('update-state'),
   getAutoUpdate: () => ipcRenderer.sendSync('update-auto-get'),
   setAutoUpdate: on => ipcRenderer.invoke('update-auto-set', !!on),

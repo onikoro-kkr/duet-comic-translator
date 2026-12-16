@@ -8,7 +8,7 @@
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "vendor": "esbuild vendor-entry.js --bundle --format=iife --global-name=AnthropicSDK --platform=browser --minify --outfile=app/vendor/anthropic-sdk.js && node scripts/copy-pdfjs.js && node scripts/copy-kuromoji.js && node scripts/copy-tesseract.js && node scripts/copy-ort.js && node scripts/build-locales.js",
+    "vendor": "esbuild vendor-entry.js --bundle --format=iife --global-name=AnthropicSDK --platform=browser --minify --outfile=app/vendor/anthropic-sdk.js && node scripts/copy-pdfjs.js && node scripts/copy-kuromoji.js && node scripts/copy-tesseract.js && node scripts/copy-ort.js && node scripts/copy-fonts.js && node scripts/build-locales.js",
     "vendor:manga": "node scripts/fetch-manga-models.js",
     "start": "npm run vendor && electron .",
     "dist": "npm run vendor && electron-builder --win --publish never",
@@ -20,6 +20,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "netguard.js",
       "update-notice.html",
       "update.js",
       "models.js",
@@ -57,10 +58,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
-    "pdfjs-dist": "^6.5.438",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
     "@tesseract.js-data/chi_sim": "1.0.0",
     "@tesseract.js-data/chi_sim_vert": "1.0.0",
     "@tesseract.js-data/chi_tra": "1.0.0",
@@ -84,6 +86,7 @@
     "esbuild": "^0.28.2",
     "kuromoji": "^0.1.2",
     "onnxruntime-web": "1.31.1",
+    "pretendard": "^1.3.9",
     "tesseract.js": "7.0.0"
   }
 }

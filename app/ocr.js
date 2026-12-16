@@ -532,8 +532,8 @@ function init(a){
 
 const NS = window.DuetOCR = {
   init, open,
-  label: ui => ui === 'ko' ? '스캔본·만화 뷰어' : 'Scan & comic viewer',
-  hint: ui => ui === 'ko' ? '글자 인식 → 원본 옆에서 번역' : 'OCR, then translate beside the page',
+  label: ui => ui === 'ko' ? '만화 뷰어' : 'Comic viewer',
+  hint: ui => ui === 'ko' ? '만화 그림을 보며 번역하는 화면' : 'Translate while looking at the pages',
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
@@ -543,6 +543,6 @@ const NS = window.DuetOCR = {
   _pagesToText: pagesToText,
   _cfg: CFG,
 };
-const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-viewer.js')]);
+const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-type.js').then(() => loadExtra('ocr-viewer.js'))]);
 NS._ready = ready;
 })();
