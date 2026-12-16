@@ -501,3 +501,5 @@
 500	When off, only one page is shown. You can also toggle it with the “Original” button in the viewer.
 501	Default style for translated text
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
+503	Imagen PNG
+504	Elige una carpeta para las imágenes de las páginas

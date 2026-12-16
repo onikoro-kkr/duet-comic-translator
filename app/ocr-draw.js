@@ -1,0 +1,432 @@
+/* =====================================================================
+   Duet 추가 기능 — 만화 뷰어의 레이어 · 펜 · 내보내기
+   ---------------------------------------------------------------------
+   ocr.js 가 ocr-viewer.js 보다 먼저 불러온다. 뷰어가 NS.Draw.attach(hooks)로 이어 준다.
+   쪽마다 레이어를 프로젝트(scan.draw)에 저장한다. 아래에서 위로:
+     [원본(또는 글자를 지운) 그림] → ls[0] → ls[1] … (그림 레이어와 ‘글자’ 레이어 하나)
+   그림 레이어는 획(stroke)의 목록이라 어떤 크기로 그려도 같은 모양이다.
+     획 = { c:'#rrggbb', w: 굵기(쪽 너비의 1/10000), o: 불투명도 0~1, e: 지우개면 1, p:[x,y, x,y …](쪽의 1/10000) }
+   바꿀 때마다 앞뒤 상태를 앱의 되돌리기(Ctrl+Z)에 기록한다.
+   ===================================================================== */
+(() => {
+'use strict';
+const NS = window.DuetOCR; if (!NS) return;
+let H = null;                    // 뷰어가 넘겨 주는 도구
+const L = (ko, en) => (NS._api()?.UI_LANG || 'ko') === 'ko' ? ko : en;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const clone = o => JSON.parse(JSON.stringify(o));
+
+// ---------- 펜 설정 (앱 설정에 남는다) ----------
+const PEN_DEF = { c: '#111111', w: 40, o: 1, ew: 120, recent: ['#111111', '#ffffff', '#e53935', '#1e88e5'] };
+const pen = () => { const s = NS._api().settings; return s.pen = { ...PEN_DEF, ...(s.pen || {}) }; };
+const savePen = () => NS._api().saveSettings?.();
+function useColor(c){
+  const p = pen(); p.c = c;
+  p.recent = [c, ...p.recent.filter(x => x !== c)].slice(0, 10);
+  savePen();
+}
+
+// ---------- 쪽의 레이어 자료 ----------
+function data(pg, make){
+  const sc = H.scan(); if (!sc) return null;
+  const all = sc.draw || (make ? (sc.draw = {}) : null); if (!all) return null;
+  let d = all[pg];
+  if (!d && make) d = all[pg] = { ls: [{ id: 'text', t: 1, v: 1 }] };
+  if (d && !d.ls.some(l => l.t)) d.ls.push({ id: 'text', t: 1, v: 1 });
+  return d;
+}
+const layersOf = pg => data(pg)?.ls || [{ id: 'text', t: 1, v: 1 }];
+const textVisible = pg => layersOf(pg).find(l => l.t)?.v !== 0;
+// 바꾸기 = 쪽 자료 전체의 앞뒤를 남기는 되돌리기 한 번
+function change(pg, label, fn){
+  const sc = H.scan(); if (!sc) return;
+  const before = sc.draw?.[pg] ? clone(sc.draw[pg]) : null;
+  const d = data(pg, true); fn(d);
+  const after = clone(d);
+  const set = v => { const s = H.scan(); if (!s) return; s.draw = s.draw || {}; if (v) s.draw[pg] = clone(v); else delete s.draw[pg]; invalidate(pg); refresh(); };
+  H.api().commit(label, tx => tx.fn(() => set(after), () => set(before)));
+}
+
+// ---------- 획 그리기 ----------
+function strokePath(x, s, W, Hh){
+  const p = s.p, n = p.length / 2;
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  x.lineWidth = Math.max(0.5, s.w * W / 10000);
+  x.strokeStyle = s.c; x.fillStyle = s.c;
+  x.globalAlpha = s.o ?? 1;
+  x.globalCompositeOperation = s.e ? 'destination-out' : 'source-over';
+  const X = i => p[i * 2] * W / 10000, Y = i => p[i * 2 + 1] * Hh / 10000;
+  if (n === 1) { x.beginPath(); x.arc(X(0), Y(0), x.lineWidth / 2, 0, Math.PI * 2); x.fill(); return; }
+  x.beginPath(); x.moveTo(X(0), Y(0));
+  for (let i = 1; i < n - 1; i++) x.quadraticCurveTo(X(i), Y(i), (X(i) + X(i + 1)) / 2, (Y(i) + Y(i + 1)) / 2);
+  x.lineTo(X(n - 1), Y(n - 1)); x.stroke();
+}
+function paintLayer(canvas, layer){
+  const x = canvas.getContext('2d');
+  x.save(); x.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of layer.s || []) { x.save(); strokePath(x, s, canvas.width, canvas.height); x.restore(); }
+  x.restore();
+}
+
+// ---------- 화면에 붙이기 ----------
+// 뷰어가 쪽을 그릴 때 부른다: 레이어마다 캔버스를 만들어 원본 그림과 글자 층 사이·위에 끼운다
+let mounted = null;              // { pg, wrap, canvases: Map(id → canvas) }
+function mount(wrap, pg, base){
+  mounted = { pg, wrap, base, canvases: new Map() };
+  syncCanvases();
+  renderPanel();
+}
+function invalidate(pg){ if (mounted && mounted.pg === pg) for (const c of mounted.canvases.values()) c._key = ''; }
+function syncCanvases(){
+  if (!mounted || !mounted.wrap.isConnected) return;
+  const { pg, wrap, canvases } = mounted, base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
+  const ls = layersOf(pg), seen = new Set();
+  ls.forEach((l, k) => {
+    if (l.t) { const tl = wrap.querySelector('.sv-layer'); if (tl) { tl.style.zIndex = k + 1; tl.style.visibility = l.v === 0 ? 'hidden' : ''; } return; }
+    seen.add(l.id);
+    let c = canvases.get(l.id);
+    if (!c) { c = document.createElement('canvas'); c.className = 'dl'; canvases.set(l.id, c); }
+    if (c.width !== base.width || c.height !== base.height) { c.width = base.width; c.height = base.height; c._key = ''; }
+    const key = JSON.stringify(l.s?.length) + ':' + (l.s?.length ? l.s[l.s.length - 1].p.length : 0) + ':' + (l._ver || 0);
+    if (c._key !== key) { paintLayer(c, l); c._key = key; }
+    c.style.zIndex = k + 1; c.style.opacity = l.o ?? 1; c.style.visibility = l.v === 0 ? 'hidden' : '';
+    if (c.parentNode !== wrap) wrap.insertBefore(c, wrap.querySelector('.sv-layer'));
+  });
+  for (const [id, c] of canvases) if (!seen.has(id)) { c.remove(); c.width = c.height = 0; canvases.delete(id); }
+}
+function refresh(){ syncCanvases(); renderPanel(); H.redrawText?.(); }
+
+// ---------- 레이어 패널 (오른쪽 목록 위) ----------
+let panel = null, active = null, open = true;
+function panelHTML(){
+  return `<div class="dp-h"><button class="dp-tog" data-dp="tog">${open ? '▾' : '▸'} ${L('레이어', 'Layers')}</button><span class="dp-grow"></span>
+    <label class="dp-op" title="${L('고른 레이어의 불투명도', 'Opacity of the selected layer')}">${L('불투명도', 'Opacity')} <input type="range" min="5" max="100" step="5" data-dp="op"></label>
+    <button data-dp="add" title="${L('새 그림 레이어', 'New drawing layer')}">＋</button></div><div class="dp-list"></div>`;
+}
+function attachPanel(host){
+  panel = host; panel.className = 'dp'; panel.innerHTML = panelHTML();
+  open = H.st().lpOpen !== false;
+  panel.addEventListener('click', onPanelClick);
+  panel.addEventListener('dblclick', e => { const r = e.target.closest('.dp-row[data-id]'); if (r && e.target.closest('.dp-name')) rename(r.dataset.id); });
+  panel.addEventListener('input', e => {
+    if (e.target.dataset.dp !== 'op') return;
+    const l = layersOf(H.page()).find(x => x.id === active); const c = mounted?.canvases.get(active);
+    if (c) c.style.opacity = e.target.value / 100;
+    if (l && !l.t) l._op = e.target.value / 100;
+  });
+  panel.addEventListener('change', e => {
+    if (e.target.dataset.dp !== 'op') return;
+    const pg = H.page(), v = e.target.value / 100;
+    change(pg, L('레이어 불투명도', 'Layer opacity'), d => { const l = d.ls.find(x => x.id === active); if (l) { l.o = v; delete l._op; } });
+  });
+}
+function renderPanel(){
+  if (!panel) return;
+  panel.hidden = !H.visible();
+  if (panel.hidden) return;
+  $('.dp-tog', panel).textContent = (open ? '▾ ' : '▸ ') + L('레이어', 'Layers');
+  const list = $('.dp-list', panel); list.hidden = !open; $('.dp-op', panel).hidden = !open;
+  if (!open) return;
+  const pg = H.page(), ls = layersOf(pg), boxes = H.textBoxes();
+  if (active && !ls.some(l => l.id === active)) active = null;
+  let html = '';
+  for (let k = ls.length - 1; k >= 0; k--) {
+    const l = ls[k], on = l.id === active ? ' on' : '', eye = `<button class="dp-eye${l.v === 0 ? ' off' : ''}" data-dp="eye" title="${L('보이기·숨기기', 'Show/hide')}">${l.v === 0 ? '◌' : '◉'}</button>`;
+    const mv = `<button data-dp="up" title="${L('위로', 'Up')}"${k === ls.length - 1 ? ' disabled' : ''}>▲</button><button data-dp="down" title="${L('아래로', 'Down')}"${k === 0 ? ' disabled' : ''}>▼</button>`;
+    if (l.t) {
+      html += `<div class="dp-row dp-text${on}" data-id="text">${eye}<span class="dp-name">T ${L('글자', 'Text')} <small>${boxes.length}</small></span>${mv}</div>`;
+      for (const b of boxes) html += `<div class="dp-row dp-sub${b.sel ? ' on' : ''}" data-box="${b.i}"><button class="dp-eye${b.hv ? ' off' : ''}" data-dp="beye">${b.hv ? '◌' : '◉'}</button><span class="dp-name" title="${esc(b.text)}">${esc(b.text.replace(/\s+/g, ' ').slice(0, 24) || L('(빈 글상자)', '(empty)'))}</span></div>`;
+    } else {
+      html += `<div class="dp-row${on}" data-id="${l.id}">${eye}<span class="dp-name" title="${L('두 번 눌러 이름 바꾸기', 'Double-click to rename')}">✎ ${esc(l.n)}</span>${mv}<button data-dp="del" title="${L('레이어 지우기', 'Delete layer')}">🗑</button></div>`;
+    }
+  }
+  html += `<div class="dp-row dp-base"><span class="dp-eye">🔒</span><span class="dp-name">${H.erasedShown() ? L('원본 (글자 지운 그림)', 'Original (lettering erased)') : L('원본 그림', 'Original page')}</span></div>`;
+  list.innerHTML = html;
+  const a = ls.find(l => l.id === active && !l.t), op = $('[data-dp="op"]', panel);
+  op.disabled = !a; op.value = Math.round((a ? a._op ?? a.o ?? 1 : 1) * 100);
+}
+function onPanelClick(e){
+  const b = e.target.closest('[data-dp]'), row = e.target.closest('.dp-row'), pg = H.page();
+  const a = b?.dataset.dp;
+  if (a === 'tog') { open = !open; H.st().lpOpen = open; H.save(); return renderPanel(); }
+  if (a === 'add') return addLayer();
+  if (row?.dataset.box != null) {
+    const i = +row.dataset.box;
+    if (a === 'beye') { const x = H.segs()[i]; return H.api().commit(x.hv ? L('글상자 보이기', 'Show text box') : L('글상자 숨기기', 'Hide text box'), tx => tx.set(i, { hv: x.hv ? 0 : 1 }), x.id); }
+    return H.selectBox(i);
+  }
+  const id = row?.dataset.id; if (!id) return;
+  if (a === 'eye') return change(pg, L('레이어 보이기·숨기기', 'Toggle layer'), d => { const l = d.ls.find(x => x.id === id); if (l) l.v = l.v === 0 ? 1 : 0; });
+  if (a === 'up' || a === 'down') return change(pg, L('레이어 순서', 'Layer order'), d => { const k = d.ls.findIndex(x => x.id === id), j = k + (a === 'up' ? 1 : -1); if (k >= 0 && j >= 0 && j < d.ls.length) [d.ls[k], d.ls[j]] = [d.ls[j], d.ls[k]]; });
+  if (a === 'del') {
+    const l = layersOf(pg).find(x => x.id === id);
+    change(pg, L('레이어 지우기', 'Delete layer'), d => { d.ls = d.ls.filter(x => x.id !== id); });
+    if (active === id) active = null;
+    return H.api().toast(L(`‘${esc(l?.n || '')}’ 레이어를 지웠습니다. Ctrl+Z로 되돌릴 수 있습니다.`, 'Layer deleted. Ctrl+Z to undo.'));
+  }
+  active = id; renderPanel();
+}
+function addLayer(){
+  const pg = H.page(), id = uid();
+  const n = L('레이어', 'Layer') + ' ' + (layersOf(pg).filter(l => !l.t).length + 1);
+  change(pg, L('새 레이어', 'New layer'), d => { const k = d.ls.findIndex(l => l.t); d.ls.splice(k < 0 ? d.ls.length : k, 0, { id, n, v: 1, o: 1, s: [] }); });   // 글자 바로 아래
+  active = id; renderPanel();
+  return id;
+}
+function rename(id){
+  const pg = H.page(), l = layersOf(pg).find(x => x.id === id); if (!l || l.t) return;
+  const row = $(`.dp-row[data-id="${id}"] .dp-name`, panel); if (!row) return;
+  const inp = Object.assign(document.createElement('input'), { value: l.n, className: 'dp-ren' });
+  row.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const fin = ok => { if (done) return; done = true; const v = inp.value.trim(); if (ok && v && v !== l.n) change(pg, L('레이어 이름', 'Rename layer'), d => { const x = d.ls.find(y => y.id === id); if (x) x.n = v.slice(0, 40); }); else renderPanel(); };
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') fin(true); if (e.key === 'Escape') fin(false); });
+  inp.addEventListener('blur', () => fin(true));
+}
+// 펜이 그릴 레이어: 고른 그림 레이어, 없으면 맨 위 그림 레이어, 그것도 없으면 새로 만든다
+function targetLayer(){
+  const ls = layersOf(H.page());
+  if (active && ls.some(l => l.id === active && !l.t)) return active;
+  for (let k = ls.length - 1; k >= 0; k--) if (!ls[k].t) { active = ls[k].id; return active; }
+  return null;
+}
+
+// ---------- 펜 · 지우개 · 스포이드 ----------
+function pointIn(wrap, e){
+  const r = wrap.getBoundingClientRect();
+  return [Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * 10000), Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 10000)];
+}
+function down(e, wrap, tool){
+  if (tool === 'pick') { pick(e, wrap); return; }
+  e.preventDefault();
+  const pg = H.page(), p = pen(), erase = tool === 'erase';
+  let id = targetLayer();
+  if (!id) { if (erase) return H.api().toast(L('지울 그림 레이어가 없습니다.', 'There is no drawing layer to erase.')); id = addLayer(); }
+  const l = layersOf(pg).find(x => x.id === id);
+  if (l.v === 0) return H.api().toast(L('숨긴 레이어에는 그릴 수 없습니다. 레이어 목록에서 ◌를 눌러 보이게 하세요.', 'The layer is hidden.'));
+  const c = mounted?.canvases.get(id); if (!c) return;
+  const s = { c: p.c, w: erase ? p.ew : p.w, o: erase ? 1 : p.o, e: erase ? 1 : 0, p: pointIn(wrap, e) };
+  const snap = document.createElement('canvas'); snap.width = c.width; snap.height = c.height; snap.getContext('2d').drawImage(c, 0, 0);
+  const x = c.getContext('2d');
+  const live = () => { x.save(); x.clearRect(0, 0, c.width, c.height); x.drawImage(snap, 0, 0); strokePath(x, s, c.width, c.height); x.restore(); };
+  live();
+  const move = ev => {
+    const q = pointIn(wrap, ev), n = s.p.length;
+    if (Math.abs(q[0] - s.p[n - 2]) + Math.abs(q[1] - s.p[n - 1]) < 6) return;
+    s.p.push(q[0], q[1]); live(); cursor(ev, wrap, tool);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    snap.width = snap.height = 0;
+    change(pg, erase ? L('지우개', 'Eraser') : L('펜', 'Pen'), d => { const t = d.ls.find(y => y.id === id); if (t) { t.s = t.s || []; t.s.push(s); t._ver = (t._ver || 0) + 1; } });
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+// 스포이드: 그 자리의 색(원본 그림 + 보이는 그림 레이어)을 펜 색으로
+function pick(e, wrap){
+  const r = wrap.getBoundingClientRect(), base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
+  const px = Math.floor((e.clientX - r.left) / r.width * base.width), py = Math.floor((e.clientY - r.top) / r.height * base.height);
+  const one = document.createElement('canvas'); one.width = one.height = 1;
+  const x = one.getContext('2d', { willReadFrequently: true });
+  x.drawImage(base, px, py, 1, 1, 0, 0, 1, 1);
+  for (const l of layersOf(H.page())) { if (l.t || l.v === 0) continue; const c = mounted?.canvases.get(l.id); if (c) { x.globalAlpha = l.o ?? 1; x.drawImage(c, px, py, 1, 1, 0, 0, 1, 1); } }
+  const [R, G, B] = x.getImageData(0, 0, 1, 1).data;
+  const hex = '#' + [R, G, B].map(v => v.toString(16).padStart(2, '0')).join('');
+  useColor(hex); renderBar();
+  H.api().toast(L('색을 골랐습니다: ', 'Picked ') + hex, '', 1400);
+  if (H.tool() === 'pick') H.setTool(H.prevTool() || 'pen');
+}
+// 붓 크기 동그라미
+let ring = null;
+function cursor(e, wrap, tool){
+  if (!ring) { ring = document.createElement('div'); ring.className = 'dp-ring'; }
+  if (!wrap || !(tool === 'pen' || tool === 'erase')) { ring.remove(); return; }
+  if (ring.parentNode !== wrap) wrap.appendChild(ring);
+  const r = wrap.getBoundingClientRect(), p = pen(), d = Math.max(3, (tool === 'erase' ? p.ew : p.w) * r.width / 10000);
+  Object.assign(ring.style, { width: d + 'px', height: d + 'px', left: (e.clientX - r.left - d / 2) + 'px', top: (e.clientY - r.top - d / 2) + 'px' });
+}
+const hideCursor = () => ring?.remove();
+
+// ---------- 펜 막대 ----------
+let bar = null;
+function attachBar(host){
+  bar = host; bar.className = 'dp-bar';
+  bar.addEventListener('input', e => {
+    const p = pen(), k = e.target.dataset.pb;
+    if (k === 'w') { if (H.tool() === 'erase') p.ew = +e.target.value; else p.w = +e.target.value; $('[data-pv="w"]', bar).textContent = sizeLabel(); }
+    if (k === 'o') { p.o = e.target.value / 100; $('[data-pv="o"]', bar).textContent = e.target.value + '%'; }
+    if (k === 'c') { p.c = e.target.value; }
+  });
+  bar.addEventListener('change', e => { const k = e.target.dataset.pb; if (k === 'c') { useColor(e.target.value); renderBar(); } else savePen(); });
+  bar.addEventListener('click', e => { const s = e.target.closest('[data-sw]'); if (s) { useColor(s.dataset.sw); renderBar(); } });
+}
+const sizeLabel = () => { const p = pen(), w = H.tool() === 'erase' ? p.ew : p.w, c = mounted?.base; return c ? Math.max(1, Math.round(w * c.width / 10000)) + 'px' : (w / 10).toFixed(1) + '‰'; };
+function renderBar(){
+  if (!bar) return;
+  const t = H.tool(), p = pen();
+  bar.hidden = !(t === 'pen' || t === 'erase' || t === 'pick') || !H.visible();
+  if (bar.hidden) return;
+  const er = t === 'erase';
+  bar.innerHTML = `<b>${t === 'pen' ? L('펜', 'Pen') : er ? L('지우개', 'Eraser') : L('스포이드 — 쪽을 누르면 그 색을 펜 색으로', 'Eyedropper — click the page to pick a colour')}</b>
+    ${er ? '' : `<label>${L('색', 'Colour')} <input type="color" data-pb="c" value="${p.c}"></label>
+    <span class="dp-sw">${p.recent.map(c => `<button data-sw="${c}" style="background:${c}" title="${c}"${c === p.c ? ' class="on"' : ''}></button>`).join('')}</span>`}
+    ${t === 'pick' ? '' : `<label>${L('굵기', 'Size')} <input type="range" min="2" max="600" data-pb="w" value="${er ? p.ew : p.w}"><span data-pv="w">${sizeLabel()}</span></label>`}
+    ${er || t === 'pick' ? '' : `<label>${L('불투명도', 'Opacity')} <input type="range" min="5" max="100" step="5" data-pb="o" value="${Math.round(p.o * 100)}"><span data-pv="o">${Math.round(p.o * 100)}%</span></label>`}
+    <span class="dp-hint">${L('[ ] 굵기 · Alt+누르기 스포이드 · 가운데 버튼으로 끌어 보기', '[ ] size · Alt+click eyedropper · middle-drag to pan')}</span>`;
+}
+function bumpSize(d){
+  const p = pen(), k = H.tool() === 'erase' ? 'ew' : 'w';
+  p[k] = Math.max(2, Math.min(600, Math.round(p[k] * (d > 0 ? 1.2 : 1 / 1.2))));
+  savePen(); renderBar();
+}
+
+// ---------- 내보내기: 원본(지운 그림) + 레이어 + 글자 → PNG ----------
+// 글자는 뷰어와 똑같이 배치한 화면 밖 상자에서 글자마다 자리·글꼴·테두리를 읽어(textOps) 캔버스에 직접 그린다
+// (SVG로 그리면 캔버스를 PNG로 꺼낼 수 없게 되기 때문)
+function textOps(host){
+  const hr = host.getBoundingClientRect(), groups = [];
+  const px = v => parseFloat(v) || 0;
+  for (const o of host.querySelectorAll('.sv-ov')) {
+    const r = o.getBoundingClientRect(), co = getComputedStyle(o);
+    const g = { x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: px(co.borderTopLeftRadius), v: co.writingMode.startsWith('vertical'), glyphs: [] };
+    const t1 = o.querySelector('.t1') || o, t2 = o.querySelector('.t2'), c1 = getComputedStyle(t1), c2 = t2 && getComputedStyle(t2);
+    g.font = `${c1.fontStyle} ${c1.fontWeight} ${c1.fontSize} ${c1.fontFamily}`;
+    g.fill = c1.color;
+    g.s1 = [px(c1.webkitTextStrokeWidth), c1.webkitTextStrokeColor];
+    g.s2 = c2 && c2.visibility !== 'hidden' ? [px(c2.webkitTextStrokeWidth), c2.webkitTextStrokeColor] : null;
+    const walk = document.createTreeWalker(t1, NodeFilter.SHOW_TEXT), rg = document.createRange();
+    while (walk.nextNode()) {
+      const n = walk.currentNode, t = n.nodeValue; let i = 0;
+      for (const ch of t) {
+        const len = ch.length;
+        if (ch.trim()) {
+          rg.setStart(n, i); rg.setEnd(n, i + len);
+          const q = [...rg.getClientRects()].find(q => q.width > 0 && q.height > 0);
+          if (q) g.glyphs.push({ ch, x: q.left - hr.left, y: q.top - hr.top, w: q.width, h: q.height });
+        }
+        i += len;
+      }
+    }
+    groups.push(g);
+  }
+  return groups;
+}
+function paintText(x, groups){
+  for (const g of groups) {
+    x.save();
+    x.beginPath(); x.rect(g.x, g.y, g.w, g.h); x.clip();
+    if (g.bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(g.bg)) { x.fillStyle = g.bg; x.beginPath(); x.roundRect ? x.roundRect(g.x, g.y, g.w, g.h, g.rad) : x.rect(g.x, g.y, g.w, g.h); x.fill(); }
+    x.font = g.font; x.lineJoin = 'round'; x.miterLimit = 2;
+    const m = x.measureText('가Ag'), asc = m.fontBoundingBoxAscent, desc = m.fontBoundingBoxDescent;
+    const passes = [];
+    if (g.s2 && g.s2[0] > 0) passes.push(['s', g.s2]);
+    if (g.s1[0] > 0) passes.push(['s', g.s1]);
+    passes.push(['f']);
+    for (const [kind, st] of passes) {
+      if (kind === 's') { x.lineWidth = st[0]; x.strokeStyle = st[1]; } else x.fillStyle = g.fill;
+      for (const q of g.glyphs) {
+        const upright = !g.v || q.ch.codePointAt(0) >= 0x1100;
+        x.save();
+        if (g.v) {                      // 세로쓰기: 칸 가운데에. 한글·한자는 세우고, 로마자 등은 눕힌다
+          x.translate(q.x + q.w / 2, q.y + q.h / 2); if (!upright) x.rotate(Math.PI / 2);
+          x.textAlign = 'center'; x.textBaseline = 'middle';
+          kind === 's' ? x.strokeText(q.ch, 0, 0) : x.fillText(q.ch, 0, 0);
+        } else {
+          const by = q.y + (q.h - (asc + desc)) / 2 + asc;
+          x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+          kind === 's' ? x.strokeText(q.ch, q.x, by) : x.fillText(q.ch, q.x, by);
+        }
+        x.restore();
+      }
+    }
+    x.restore();
+  }
+}
+// 한 쪽을 완성 그림(캔버스)으로
+async function compose(pg){
+  const { base, text } = await H.exportParts(pg);       // 뷰어: 원본/지운 그림, 그 크기로 배치한 글자(textOps)
+  NS.Draw._lastText = text;
+  const W = base.width, Hh = base.height;
+  const out = document.createElement('canvas'); out.width = W; out.height = Hh;
+  const x = out.getContext('2d');
+  x.drawImage(base, 0, 0, W, Hh);
+  for (const l of layersOf(pg)) {
+    if (l.v === 0) continue;
+    if (l.t) { if (text) paintText(x, text); continue; }
+    const c = document.createElement('canvas'); c.width = W; c.height = Hh; paintLayer(c, l);
+    x.globalAlpha = l.o ?? 1; x.drawImage(c, 0, 0); x.globalAlpha = 1; c.width = c.height = 0;
+  }
+  return out;
+}
+const pngOf = c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG')), 'image/png'));
+async function exportPages(list, toFolder){
+  const api = H.api(), N = api.Native, title = (H.proj().title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60);
+  const name = pg => `${title}_${String(pg).padStart(3, '0')}.png`;
+  if (!N) return api.toast(L('내보내기는 설치한 앱에서만 됩니다.', 'Export is available in the desktop app.'));
+  if (toFolder && !(await N.exportDir())) return;
+  let done = 0;
+  const tick = () => H.progress(L(`쪽 그림 만드는 중… ${done} / ${list.length}`, `Exporting… ${done} / ${list.length}`));
+  tick();
+  try {
+    for (const pg of list) {
+      const c = await compose(pg), data = await (await pngOf(c)).arrayBuffer(); c.width = c.height = 0;
+      if (toFolder) await N.exportWrite(name(pg), data);
+      else { const r = await N.saveFile({ suggestedName: name(pg), kind: 'png', data }); if (!r) return; }
+      done++; tick();
+    }
+    api.toast(L(`${done}쪽을 PNG로 저장했습니다.`, `Saved ${done} page(s) as PNG.`), 'ok', 4000);
+  } catch (e) { api.toast(L('내보내지 못했습니다: ', 'Export failed: ') + esc(e.message), 'err', 6000); }
+  finally { H.progress(null); }
+}
+
+const css = `
+#scanView .sv-page canvas.dl{position:absolute;inset:0;pointer-events:none}
+#scanView .sv-page .sv-layer{z-index:50}
+#scanView .dp-ring{position:absolute;z-index:90;border:1px solid #fff;outline:1px solid rgba(0,0,0,.6);border-radius:50%;pointer-events:none}
+#scanView.tool-pen .sv-page:not(.orig),#scanView.tool-erase .sv-page:not(.orig){cursor:none}
+#scanView.tool-pick .sv-page:not(.orig){cursor:crosshair}
+#scanView.tool-pen .sv-layer,#scanView.tool-erase .sv-layer,#scanView.tool-pick .sv-layer{pointer-events:none}
+.dp{flex:none;border-bottom:1px solid var(--line);font-size:12.5px;max-height:42%;display:flex;flex-direction:column}
+.dp[hidden]{display:none}
+.dp-h{display:flex;align-items:center;gap:4px;padding:6px 10px;flex:none}
+.dp-h button{height:24px;min-width:24px;border-radius:6px;color:var(--ink2);padding:0 6px}
+.dp-h button:hover{background:var(--hover);color:var(--ink)}
+.dp-tog{font-weight:700}
+.dp-grow{flex:1}
+.dp-op{display:inline-flex;align-items:center;gap:4px;color:var(--ink3)}
+.dp-op input{width:80px;accent-color:var(--accent)}
+.dp-list{overflow:auto;padding:0 6px 6px}
+.dp-row{display:flex;align-items:center;gap:4px;height:28px;padding:0 4px;border-radius:6px;cursor:pointer}
+.dp-row:hover{background:var(--hover)}
+.dp-row.on{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.dp-row button{width:22px;height:22px;border-radius:5px;color:var(--ink3);font-size:11px;flex:none}
+.dp-row button:hover:not(:disabled){background:var(--card);color:var(--ink)}
+.dp-row button:disabled{opacity:.3}
+.dp-eye{font-size:13px!important}
+.dp-eye.off{color:var(--ink3);opacity:.6}
+.dp-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dp-name small{color:var(--ink3)}
+.dp-sub{padding-left:22px;height:24px;font-size:12px;color:var(--ink2)}
+.dp-base{cursor:default;color:var(--ink3)}
+.dp-base:hover{background:none}
+.dp-ren{flex:1;min-width:0;height:22px;border:1px solid var(--accent);border-radius:5px;background:var(--card);color:var(--ink);font:inherit;padding:0 6px}
+.dp-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12.5px;color:var(--ink2);flex:none}
+.dp-bar[hidden]{display:none}
+.dp-bar label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dp-bar input[type=range]{width:120px;accent-color:var(--accent)}
+.dp-bar input[type=color]{width:34px;height:26px;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:1px}
+.dp-sw{display:inline-flex;gap:4px}
+.dp-sw button{width:20px;height:20px;border-radius:50%;border:1px solid rgba(128,128,128,.5)}
+.dp-sw button.on{outline:2px solid var(--accent);outline-offset:1px}
+.dp-hint{color:var(--ink3);font-size:11.5px;margin-left:auto}`;
+document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css }));
+
+NS.Draw = {
+  attach(h){ H = h; },
+  attachPanel, attachBar, mount, refresh, renderPanel, renderBar, syncCanvases,
+  down, cursor, hideCursor, bumpSize, layersOf, textVisible, exportPages, compose, textOps,
+  hasLayers: pg => layersOf(pg).some(l => !l.t),
+};
+})();

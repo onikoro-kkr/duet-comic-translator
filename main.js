@@ -156,13 +156,14 @@ ipcMain.handle('models-folder', () => shell.openPath(modelDir()));
 
 // ---- 파일 ----
 // 대화상자 문구: 렌더러가 화면 언어에 맞춰 보내 준다 (기본값은 한국어)
-const L = { duet: 'Duet 번역 프로젝트', open: '스캔 PDF · 그림 · Duet 프로젝트', all: '모든 파일', txt: '텍스트 파일', epub: 'EPUB 전자책', chooseDir: '번역 기록을 저장할 폴더 선택', badUrl: '허용되지 않는 주소입니다.' };
+const L = { duet: 'Duet 번역 프로젝트', open: '스캔 PDF · 그림 · Duet 프로젝트', all: '모든 파일', txt: '텍스트 파일', epub: 'EPUB 전자책', chooseDir: '번역 기록을 저장할 폴더 선택', png: 'PNG 그림', exportDir: '쪽 그림을 저장할 폴더 선택', badUrl: '허용되지 않는 주소입니다.' };
 ipcMain.on('set-labels', (_e, labels) => { for (const k of Object.keys(L)) if (typeof labels?.[k] === 'string') L[k] = labels[k]; });
 const FILTERS = {
   get duet(){ return [{ name: L.duet, extensions: ['duet'] }]; },
   get open(){ return [{ name: L.open, extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif', 'duet'] }, { name: L.all, extensions: ['*'] }]; },
   get txt(){ return [{ name: L.txt, extensions: ['txt'] }]; },
   get epub(){ return [{ name: L.epub, extensions: ['epub'] }]; },
+  get png(){ return [{ name: L.png, extensions: ['png'] }]; },
 };
 async function readAsPayload(p){
   const buf = await fs.readFile(p);
@@ -184,6 +185,21 @@ ipcMain.handle('save-file', async (_e, { path: p, suggestedName, kind, data }) =
   }
   await fs.writeFile(target, Buffer.from(data));
   return { path: target, name: path.basename(target) };
+});
+// 쪽 그림 내보내기: 사용자가 고른 폴더에만 쓴다 (이름은 파일 이름으로만)
+let exportDir = null;
+ipcMain.handle('export-dir', async () => {
+  const r = await dialog.showOpenDialog(win, { title: L.exportDir, defaultPath: exportDir || app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return exportDir = r.filePaths[0];
+});
+ipcMain.handle('export-write', async (_e, name, data) => {
+  if (!exportDir) throw new Error('no folder');
+  const safe = path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  if (!/\.png$/i.test(safe)) throw new Error('bad name');
+  const p = path.join(exportDir, safe);
+  await fs.writeFile(p, Buffer.from(data));
+  return p;
 });
 ipcMain.handle('show-in-folder', (_e, p) => shell.showItemInFolder(p));
 ipcMain.handle('open-external', (_e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });

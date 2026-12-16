@@ -2598,7 +2598,7 @@ function focusSeg(i, smooth=true){
 // ---------- 되돌리기 · 다시 실행 (Ctrl+Z / Ctrl+Y) ----------
 // 작업 하나 = 단계(steps) 묶음. 단계는 문장 필드 변경(fields) 또는 문장 목록 교체(splice)
 const H = { undo: [], redo: [], typing: null };
-const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx'];   // fx·bx: 만화 뷰어의 글자 설정·칸 위치
+const SEG_KEYS = ['s', 't', 'a', 'st', 'g', 'h', 'fx', 'bx', 'hv'];   // fx·bx·hv: 만화 뷰어의 글자 설정·칸 위치·숨김
 const snapSeg = x => Object.fromEntries(SEG_KEYS.map(k => [k, x[k]]));
 const segIndex = id => segs().findIndex(x => x.id === id);
 function histReset(){ H.undo = []; H.redo = []; H.typing = null; renderHistBtns(); }
@@ -2613,6 +2613,8 @@ function commit(label, fn, focusId){
     set(i, patch){ const x = segs()[i]; if (!x) return; const before = snapSeg(x); Object.assign(x, patch); const after = snapSeg(x);
       if (SEG_KEYS.some(k => before[k] !== after[k])) steps.push({ k:'fields', items: [{ id: x.id, before, after }] }); },
     splice(index, count, ins = []){ const removed = segs().splice(index, count, ...ins); steps.push({ k:'splice', index, segs: removed, ins }); },
+    // 문장 말고 다른 것(만화 뷰어의 그림 레이어 등): 바꾸는 함수와 되돌리는 함수
+    fn(redo, undo){ redo(); steps.push({ k:'fn', redo, undo }); },
   };
   fn(tx);
   if (!steps.length) return false;
@@ -2621,6 +2623,7 @@ function commit(label, fn, focusId){
   return true;
 }
 function applyStep(st, undo){
+  if (st.k === 'fn') { (undo ? st.undo : st.redo)(); return; }
   if (st.k === 'fields') { for (const it of st.items) { const x = segs().find(y => y.id === it.id); if (x) Object.assign(x, undo ? it.before : it.after); } return; }
   if (undo) st.ins = segs().splice(st.index, st.ins.length, ...st.segs);
   else st.segs = segs().splice(st.index, st.segs.length, ...st.ins);
@@ -2644,7 +2647,7 @@ function histMove(undo){
     if (S.page >= pageCount()) S.page = pageCount() - 1;
     renderPage(); renderSide(); renderTop();
   } else {
-    for (const st of op.steps) for (const it of st.items) { const i = segIndex(it.id); if (i >= 0) refreshCard(i, true); }
+    for (const st of op.steps) if (st.k === 'fields') for (const it of st.items) { const i = segIndex(it.id); if (i >= 0) refreshCard(i, true); }
     renderTopSoon(); renderSideSoon();
   }
   renderHistBtns();
@@ -3248,7 +3251,7 @@ window.addEventListener('resize', debounce(() => document.querySelectorAll('.tr'
 document.body.dataset.dropText = '그림 · PDF를 놓으면 글자 인식을 시작합니다';
 updateTitle();
 if (Native) saveSettings();   // 예전 버전(localStorage)의 설정·키를 암호화된 설정 파일로 옮긴다
-Native?.setLabels?.({ duet: T('Duet 번역 프로젝트'), open: T('TXT · PDF · Duet 프로젝트'), all: T('모든 파일'), txt: T('텍스트 파일'), epub: T('EPUB 전자책'), chooseDir: T('번역 기록을 저장할 폴더 선택'), badUrl: T('허용되지 않는 주소입니다.') });
+Native?.setLabels?.({ duet: T('Duet 번역 프로젝트'), open: T('TXT · PDF · Duet 프로젝트'), all: T('모든 파일'), txt: T('텍스트 파일'), epub: T('EPUB 전자책'), chooseDir: T('번역 기록을 저장할 폴더 선택'), png: T('PNG 그림'), exportDir: T('쪽 그림을 저장할 폴더 선택'), badUrl: T('허용되지 않는 주소입니다.') });
 renderApp();
 (async () => {
   await ensureLibraryDir();

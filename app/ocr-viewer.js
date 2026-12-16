@@ -82,7 +82,19 @@ const css = `
 #scanView .sv-tools{flex:none;display:flex;flex-direction:column;gap:2px;opacity:0;transition:opacity .12s}
 #scanView .sv-item:hover .sv-tools,#scanView .sv-item.on .sv-tools{opacity:1}
 #scanView .sv-tools button{width:24px;height:22px;border-radius:6px;color:var(--ink3);font-size:13px;line-height:1}
-#scanView .sv-tools button:hover{background:var(--hover);color:var(--ink)}`;
+#scanView .sv-tools button:hover{background:var(--hover);color:var(--ink)}
+#scanView .sv-tb{flex:none;display:flex;flex-direction:column;gap:4px;padding:8px 6px;border-right:1px solid var(--line);background:var(--panel)}
+#scanView .sv-tb button{width:36px;height:36px;border-radius:8px;color:var(--ink2);font-size:16px;line-height:1;display:grid;place-items:center}
+#scanView .sv-tb button:hover{background:var(--hover);color:var(--ink)}
+#scanView .sv-tb button.on{background:var(--accent);color:#fff}
+#scanView .sv-tb hr{border:0;border-top:1px solid var(--line);margin:2px 4px}
+#scanView.tool-text .sv-page:not(.orig){cursor:text}
+#scanView .sv-ov .tp-txt>span{white-space:pre-wrap}
+#scanView .sv-ov.editing{cursor:text;outline:1.5px dashed rgba(232,146,0,.95);overflow:visible;z-index:5}
+#scanView .sv-ed{outline:0;min-width:1em;white-space:pre-wrap;cursor:text;caret-color:var(--accent)}
+#scanView .sv-menu{position:fixed;z-index:1000;min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:4px;font-size:13px}
+#scanView .sv-menu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:6px;color:var(--ink)}
+#scanView .sv-menu button:hover{background:var(--hover)}`;
 
 function build(){
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css }));
@@ -102,6 +114,7 @@ function build(){
       <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 바로 번역합니다 (효과음·놓친 말풍선 등). Esc로 끝', 'Drag over the page to read and translate that area (sound effects, missed bubbles). Esc to stop')}">${L('영역 번역', 'Translate area')}</button>
       <button class="btn ghost" data-sv="compare" id="svCompare" title="${L('왼쪽에 원본, 오른쪽에 수정본을 나란히 (설정에서 기본값을 정합니다)', 'Original on the left, edited on the right')}">${L('원본', 'Original')}</button>
       <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
+      <button class="btn ghost" data-sv="export" id="svExport" title="${L('번역을 얹고 그림을 그린 쪽을 PNG 그림으로 저장', 'Save pages with translations and drawings as PNG')}">${L('내보내기', 'Export')}</button>
       <button class="btn ghost" data-sv="erase" id="svErase" title="${L('번역을 얹을 때 원래 글자를 지우기 모델로 깨끗이 지웁니다 (끄면 흰 상자로 가립니다)', 'Erase the original lettering before placing the translation (off: cover it with white boxes)')}">${L('원래 글자 지우기', 'Erase lettering')}</button>
       <span class="sv-erase" id="svEraseRun" hidden></span>
       <span class="sv-grow"></span>
@@ -114,10 +127,20 @@ function build(){
       <button class="btn ghost" data-sv="editor" title="${L('문장을 목록으로 보며 고치는 화면. 돌아올 때는 위쪽 ‘만화 뷰어로 돌아가기’를 누르세요', 'Edit sentences as a list. To come back, press “Back to comic viewer” at the top')}">${L('문장 목록 화면', 'Sentence list')}</button>
     </div>
     <div id="svType" hidden></div>
+    <div id="svPen" hidden></div>
     <div class="sv-body">
+      <div class="sv-tb" id="svTools">
+        <button data-tool="select" title="${L('고르기 — 글상자를 눌러 고르고, 끌어 옮기고, 두 번 눌러 글을 고칩니다 (V)', 'Select — click a text box, drag to move, double-click to edit (V)')}">↖</button>
+        <button data-tool="text" title="${L('글자 — 쪽을 누르거나 끌어서 새 글상자, 글상자를 누르면 바로 고치기 (T)', 'Text — click or drag on the page for a new text box; click a box to edit it (T)')}"><b>T</b></button>
+        <hr>
+        <button data-tool="pen" title="${L('펜 (B)', 'Pen (B)')}">✎</button>
+        <button data-tool="erase" title="${L('지우개 — 그림 레이어에 그린 것을 지웁니다 (E)', 'Eraser — erases what was drawn on a drawing layer (E)')}">⌫</button>
+        <button data-tool="pick" title="${L('스포이드 — 쪽의 색을 펜 색으로 (I, 펜에서 Alt+누르기)', 'Eyedropper (I, or Alt+click with the pen)')}">◉</button>
+      </div>
       <div class="sv-stage" id="svStage"></div>
       <div class="sv-grip"></div>
       <aside class="sv-side">
+        <div id="svLayers"></div>
         <div class="sv-tabs">
           <button class="btn ghost" data-sv="show" data-v="both">${L('원문 + 번역', 'Both')}</button>
           <button class="btn ghost" data-sv="show" data-v="tr">${L('번역만', 'Translation')}</button>
@@ -136,8 +159,14 @@ function build(){
   el.addEventListener('focusin', e => { const it = e.target.closest?.('.sv-item'); if (it) select(+it.dataset.i, false); });
   $('#svStage', el).addEventListener('wheel', onWheel, { passive: false });
   $('#svStage', el).addEventListener('mousedown', onStageDown);
-  $('#svStage', el).addEventListener('dblclick', e => { const o = e.target.closest('.sv-ov'); if (o) focusItem(+o.dataset.i); });
+  $('#svStage', el).addEventListener('dblclick', e => { const o = e.target.closest('.sv-ov'); if (o && !o.classList.contains('editing') && (tool === 'select' || tool === 'text')) { select(+o.dataset.i, true); editInline(+o.dataset.i); } });
   typeBar = NS.Type?.bar($('#svType', el), typeCtx);
+  if (NS.Draw) {
+    NS.Draw.attach(drawHooks); NS.Draw.attachPanel($('#svLayers', el)); NS.Draw.attachBar($('#svPen', el));
+    $('#svTools', el).addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+    $('#svStage', el).addEventListener('pointermove', e => { const w = e.target.closest?.('.sv-page:not(.orig)'); if (w) NS.Draw.cursor(e, w, tool); else NS.Draw.hideCursor(); });
+    $('#svStage', el).addEventListener('pointerleave', () => NS.Draw.hideCursor());
+  }
   $('.sv-grip', el).addEventListener('mousedown', e => {
     e.preventDefault();
     const move = ev => { st.side = Math.round(Math.min(innerWidth * 0.6, Math.max(260, innerWidth - ev.clientX))); layout(); };
@@ -188,7 +217,7 @@ function show(){
 }
 async function hide(then){
   if (!open) return;
-  document.activeElement?.blur?.();               // 고치던 칸을 먼저 반영
+  finishEdit(true); document.activeElement?.blur?.();               // 고치던 칸을 먼저 반영
   const keep = sel;
   open = false; el.hidden = true; cur = null;
   if (then === 'home') { closeSrc(); projId = null; await api.home(); }
@@ -221,7 +250,11 @@ function layout(redraw){
   $('#svCompare', el).classList.toggle('on', compareOn()); $('#svRegion', el).hidden = !isManga();
   $('#svRegion', el).classList.toggle('on', regionMode); el.classList.toggle('region', regionMode);
   $('#svErase', el).hidden = !isManga() || !st.overlay; $('#svErase', el).classList.toggle('on', !!st.erase);
-  $('#svType', el).hidden = !(isManga() && st.overlay && NS.Type);
+  $('#svType', el).hidden = !(isManga() && st.overlay && NS.Type) || !(tool === 'select' || tool === 'text');
+  $('#svTools', el).hidden = !isManga() || !NS.Draw; $('#svExport', el).hidden = !isManga() || !NS.Draw;
+  el.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+  for (const t of ['select', 'text', 'pen', 'erase', 'pick']) el.classList.toggle('tool-' + t, tool === t && isManga());
+  NS.Draw?.renderBar(); NS.Draw?.renderPanel();
   el.querySelectorAll('[data-sv="show"]').forEach(b => b.classList.toggle('on', b.dataset.v === st.show));
   const list = $('#svList', el); list.classList.toggle('only-tr', st.show === 'tr'); list.classList.toggle('only-src', st.show === 'src');
   if (redraw) { sizePage(); drawBoxes(); list.querySelectorAll('textarea').forEach(grow); }
@@ -264,6 +297,7 @@ async function draw(){
     stage.replaceChildren(left, wrap);
   } else stage.replaceChildren(wrap);
   stage.classList.toggle('cmp', compareOn()); stage.scrollTop = 0; stage.scrollLeft = sc.rtl ? stage.scrollWidth : 0;
+  if (isManga()) NS.Draw?.mount(wrap, page, c);
   sizePage(); drawBoxes();
   showErased(my);
   // 다음 쪽을 미리 그려 둔다
@@ -272,10 +306,11 @@ async function draw(){
 }
 // ---------- 원래 글자 지우기 ----------
 // 이 쪽 말풍선들의 상자 (그림 픽셀 좌표)와, 상자가 바뀌면(글 빼기 등) 다시 지우도록 쓰는 열쇠
-function pageBoxes(c){
+// 직접 만든 글상자(free)는 원래 글자가 아니므로 지우지 않는다 (그 밑의 그림이 지워지면 안 된다)
+function pageBoxes(c, pg = page){
   const sc = scan(), s = segs(), boxes = [];
-  for (const i of itemsHere()) { const ln = s[i].ln; if (!ln) continue; for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === page) boxes.push([b[1] / 1000 * c.width, b[2] / 1000 * c.height, b[3] / 1000 * c.width, b[4] / 1000 * c.height]); } }
-  return { boxes, key: page + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
+  for (const i of index().get(pg) || []) { const ln = s[i].ln; if (!ln || s[i].free) continue; for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === pg) boxes.push([b[1] / 1000 * c.width, b[2] / 1000 * c.height, b[3] / 1000 * c.width, b[4] / 1000 * c.height]); } }
+  return { boxes, key: pg + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
 }
 const cleanShown = () => !!$('.sv-page canvas.erased', el);
 const eraseJobs = new Map();   // 지우는 중인 쪽 (같은 쪽을 두 번 지우지 않도록)
@@ -306,18 +341,30 @@ async function showErased(my){
     catch (e) { if (my === seq) api.toast(L('글자를 지우지 못했습니다: ', 'Could not erase: ') + api.esc(e.message), 'err', 6000); return; }
   }
   if (my !== seq || cur !== c || !(st.overlay && st.erase)) return;
-  const wrap = $('.sv-page:not(.orig)', el); const old = wrap?.querySelector('canvas'); if (!old) return;
+  const wrap = $('.sv-page:not(.orig)', el); const old = wrap?.querySelector('canvas:not(.dl)'); if (!old) return;
   if (old !== ec) wrap.replaceChild(ec, old);
+  NS.Draw?.syncCanvases(); NS.Draw?.renderPanel();
   drawBoxes();
 }
 // ---------- 영역 번역: 끌어 고른 곳을 읽어 목록에 넣고 바로 번역 ----------
 // 쪽 그림 위에서 누르기: 영역 고르기 / 고른 칸 옮기기·크기 바꾸기 / 확대한 그림 끌어서 보기
 let dragged = false;
 function onStageDown(e){
+  if (e.target.closest('.sv-ov.editing')) return;          // 글을 고치는 중: 커서 옮기기·글자 고르기
   if (regionMode && e.button === 0) return onRegionDown(e);
   const stage = $('#svStage', el);
+  const pw = e.button === 0 && !compareOrig(e) ? e.target.closest('.sv-page') : null;
+  if (pw && isManga() && NS.Draw) {
+    if (tool === 'pen' && e.altKey) return NS.Draw.down(e, pw, 'pick');
+    if (tool === 'pen' || tool === 'erase' || tool === 'pick') return NS.Draw.down(e, pw, tool);
+    if (tool === 'text') {
+      const o = e.target.closest('.sv-ov');
+      if (o) { e.preventDefault(); select(+o.dataset.i, true); return editInline(+o.dataset.i); }
+      return onTextDown(e, pw);
+    }
+  }
   const ov = e.target.closest('.sv-ov.on'), rh = e.target.closest('.sv-rh');
-  if (e.button === 0 && ov && !compareOrig(e)) return onBoxDrag(e, ov, !!rh);
+  if (e.button === 0 && ov && !compareOrig(e) && tool === 'select') return onBoxDrag(e, ov, !!rh);
   // 끌어서 보기: 왼쪽 버튼(조금 움직이면) 또는 가운데 버튼
   if (e.button !== 0 && e.button !== 1) return;
   if (e.button === 0 && e.target.closest('.sv-msg, button, input')) return;
@@ -413,52 +460,195 @@ async function regionTranslate(rb){
   api.translate([pos]);
 }
 const boxStyle = (b, grow = 0) => `left:${b[1] / 10 - grow}%;top:${b[2] / 10 - grow}%;width:${(b[3] - b[1]) / 10 + grow * 2}%;height:${(b[4] - b[2]) / 10 + grow * 2}%`;
-function drawBoxes(){
-  const layer = $('.sv-layer', el), sc = scan(); if (!layer || !sc) return;
-  const items = itemsHere(), s = segs(); let html = '';
+// 그 쪽 글상자들의 HTML (화면에도, 내보내기에도 쓴다)
+function boxesHTML(pg, selI, forExport){
+  const sc = scan(), items = index().get(pg) || [], s = segs(); let html = '';
   const T = NS.Type;
   let stamped = false;
   if (isManga()) {
     items.forEach((i, k) => {
-      const x = s[i], b = x.ln && sc.L[x.ln[0]]; if (!b || b[0] !== page) return;
-      const on = i === sel ? ' on' : '';
-      const text = x.t.trim(), clean = st.overlay && (st.erase || cleanShown());   // 글자 지우기를 켰으면 번역 칸은 늘 투명
+      const x = s[i], b = x.ln && sc.L[x.ln[0]]; if (!b || b[0] !== pg) return;
+      if (x.hv && st.overlay) return;                     // 레이어 목록에서 숨긴 글상자
+      const on = i === selI ? ' on' : '';
+      const text = x.t.trim(), clean = st.overlay && (x.free || st.erase || (!forExport && cleanShown()));   // 글자 지우기를 켰으면 번역 칸은 늘 투명
+      if (forExport && !text) return;
       if (st.overlay && (text || clean)) {
         // 처음 얹는 칸은 ‘지금 글자 설정’으로 시작한다 (그 뒤 설정을 바꿔도 이 칸은 그대로)
         if (T && !x.fx && text) { x.fx = T.cur(); stamped = true; }
         const box = x.bx ? `left:${x.bx[0] / 10}%;top:${x.bx[1] / 10}%;width:${(x.bx[2] - x.bx[0]) / 10}%;height:${(x.bx[3] - x.bx[1]) / 10}%` : boxStyle(b, 1.8);
         html += `<div class="sv-ov${clean ? ' clean' : ''}${text ? '' : ' src'}${on}" data-i="${i}" style="${box}">${T ? T.textHTML(text || x.s) : api.esc(text || x.s)}${on ? '<i class="sv-rh" title="' + api.esc(L('끌어서 칸 크기 바꾸기', 'Drag to resize')) + '"></i>' : ''}</div>`;
       }
-      else html += `<div class="sv-box${on}" data-i="${i}" style="${boxStyle(b, 0.6)}"><span class="sv-badge" style="${sc.rtl ? 'right' : 'left'}:-13px">${k + 1}</span></div>`;
+      else if (!forExport) html += `<div class="sv-box${on}" data-i="${i}" style="${boxStyle(b, 0.6)}"><span class="sv-badge" style="${sc.rtl ? 'right' : 'left'}:-13px">${k + 1}</span></div>`;
     });
-  } else {
-    const ln = sel >= 0 ? linesOf(sel) : null;
-    if (ln) for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === page) html += `<div class="sv-hl" style="${boxStyle(b, 0.35)}"></div>`; }
+  } else if (!forExport) {
+    const ln = selI >= 0 ? linesOf(selI) : null;
+    if (ln) for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === pg) html += `<div class="sv-hl" style="${boxStyle(b, 0.35)}"></div>`; }
   }
   if (stamped) api.touch?.();
-  layer.innerHTML = html;
+  return html;
+}
+function drawBoxes(){
+  const layer = $('.sv-layer', el), sc = scan(); if (!layer || !sc) return;
+  if (editing) return;                                     // 글을 고치는 동안에는 다시 그리지 않는다
+  layer.innerHTML = boxesHTML(page, sel);
   const pw = layer.clientWidth || 800;
   layer.querySelectorAll('.sv-ov').forEach(o => fitOv(o, pw));
+  NS.Draw?.renderPanel();
 }
 // 글자 설정을 입히고, 크기가 ‘자동’(0)이면 칸에 들어가도록 글자 크기를 맞춘다
-function fitOv(o, pw, style){
+// k: 내보낼 때 화면보다 큰 그림이면 그 배율 (자동 크기의 위·아래 한계도 같은 비율로)
+function fitOv(o, pw, style, k = 1){
   const x = segs()[+o.dataset.i], T = NS.Type;
   const stl = style || (T ? T.styleOf(x) : null);
   if (stl) T.applyCss(o, stl, pw);
   if (stl?.z) return;
-  const top = Math.min(26, Math.max(10, o.clientHeight * 0.2)), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
-  const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= 1; o.style.fontSize = fs + 'px'; } return !over(); };
-  o.style.overflowWrap = 'normal';                       // 먼저 낱말을 쪼개지 않고 맞춰 보고, 안 되면 쪼갠다
-  if (!fit(11)) { o.style.overflowWrap = 'anywhere'; fit(8); }
+  // 고른 칸의 크기 손잡이는 칸 밖으로 삐져나와 있어서, 재는 동안 떼어 둔다 (안 그러면 늘 ‘넘친다’고 보고 글자를 끝까지 줄였다)
+  const rh = o.querySelector('.sv-rh'); rh?.remove();
+  try { autoSize(o, k); } finally { if (rh) o.append(rh); }
 }
+function autoSize(o, k){
+  const top = Math.min(26 * k, Math.max(10 * k, o.clientHeight * 0.2)), over = () => o.scrollHeight > o.clientHeight + 1 || o.scrollWidth > o.clientWidth + 1;
+  const fit = min => { let fs = top; o.style.fontSize = fs + 'px'; while (fs > min && over()) { fs -= k; o.style.fontSize = fs + 'px'; } return !over(); };
+  o.style.overflowWrap = 'normal';                       // 먼저 낱말을 쪼개지 않고 맞춰 보고, 안 되면 쪼갠다
+  if (!fit(11 * k)) { o.style.overflowWrap = 'anywhere'; fit(8 * k); }
+}
+
+// ---------- 도구 (왼쪽 막대): 고르기 · 글자 · 펜 · 지우개 · 스포이드 ----------
+let tool = 'select', prevTool = 'select';
+function setTool(t){
+  if (t === tool) return;
+  finishEdit(true);
+  if (t !== 'pick') prevTool = t;
+  tool = t;
+  if ((t === 'text' || t === 'select') === false && !st.overlay) {}       // 그림 도구는 번역 얹기와 상관없이 쓴다
+  if (t === 'text' && !st.overlay) { st.overlay = true; save(); layout(true); draw(); return; }
+  layout(); NS.Draw?.hideCursor();
+}
+// ---------- 글자 도구: 쪽에서 바로 글 쓰기·고치기 (포토샵·클립 스튜디오처럼) ----------
+let editing = null;            // { i, o, ed, rb }
+function onTextDown(e, wrap){
+  e.preventDefault();
+  finishEdit(true);
+  const r = wrap.getBoundingClientRect(), x0 = e.clientX - r.left, y0 = e.clientY - r.top; let x1 = x0, y1 = y0;
+  const box = document.createElement('div'); box.className = 'sv-sel'; wrap.append(box);
+  const put = () => Object.assign(box.style, { left: Math.min(x0, x1) + 'px', top: Math.min(y0, y1) + 'px', width: Math.abs(x1 - x0) + 'px', height: Math.abs(y1 - y0) + 'px' });
+  const move = ev => { x1 = Math.min(r.width, Math.max(0, ev.clientX - r.left)); y1 = Math.min(r.height, Math.max(0, ev.clientY - r.top)); put(); };
+  const up = () => {
+    removeEventListener('mousemove', move); removeEventListener('mouseup', up); box.remove();
+    const k = v => Math.round(v * 1000);
+    let rb;
+    if (Math.abs(x1 - x0) < 8 || Math.abs(y1 - y0) < 8) {        // 그냥 누르면 그 자리에 알맞은 크기로
+      const w = 220, h = 110, cx = k(x0 / r.width), cy = k(y0 / r.height);
+      const l = Math.max(0, Math.min(1000 - w, cx - w / 2)), t = Math.max(0, Math.min(1000 - h, cy - h / 2));
+      rb = [l, t, l + w, t + h];
+    } else rb = [k(Math.min(x0, x1) / r.width), k(Math.min(y0, y1) / r.height), k(Math.max(x0, x1) / r.width), k(Math.max(y0, y1) / r.height)];
+    dragged = true; setTimeout(() => { dragged = false; }, 0);
+    editInline(-1, rb);
+  };
+  put(); addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
+function editInline(i, rb){
+  const layer = $('.sv-layer', el); if (!layer || !NS.Type) return;
+  if (editing && editing.i === i && i >= 0) return;
+  finishEdit(true);
+  if (!st.overlay) { st.overlay = true; save(); layout(true); drawBoxes(); }
+  const T = NS.Type, x = i >= 0 ? segs()[i] : null;
+  let o = i >= 0 ? $(`.sv-ov[data-i="${i}"]`, layer) : null;
+  const fs = o ? getComputedStyle(o).fontSize : null;
+  if (i >= 0 && !o) return;
+  if (!o) {
+    o = document.createElement('div'); o.className = 'sv-ov clean on';
+    Object.assign(o.style, { left: rb[0] / 10 + '%', top: rb[1] / 10 + '%', width: (rb[2] - rb[0]) / 10 + '%', height: (rb[3] - rb[1]) / 10 + '%' });
+    layer.append(o);
+  }
+  const style = x ? T.styleOf(x) : T.cur();
+  o.classList.add('editing');
+  o.innerHTML = '<div class="sv-ed" contenteditable="plaintext-only" spellcheck="false"></div>';
+  const ed = o.firstChild; ed.textContent = x ? (x.t || x.s || '') : '';
+  editing = { i, o, ed, rb, auto: !style.z };
+  restyleEditing(style, fs);
+  ed.focus();
+  const sel_ = getSelection(); sel_.selectAllChildren(ed); if (x?.t) sel_.collapseToEnd();
+  ed.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) { ev.preventDefault(); ev.stopPropagation(); finishEdit(true); }
+  });
+  ed.addEventListener('blur', () => setTimeout(() => { if (editing?.ed === ed && !el.contains(document.activeElement?.closest?.('.tp-bar, .tp-pop') || null)) finishEdit(true); }, 0));
+}
+function restyleEditing(style, fs){
+  const E = editing; if (!E) return;
+  const layer = $('.sv-layer', el), pw = layer.clientWidth || 800;
+  NS.Type.applyCss(E.o, style, pw);
+  if (!style.z) E.o.style.fontSize = fs || Math.round(Math.max(14, pw * 0.028)) + 'px';
+}
+function finishEdit(ok){
+  const E = editing; if (!E) return; editing = null;
+  const v = E.ed.innerText.replace(/\n+$/, '');
+  if (ok && E.i >= 0) {
+    const x = segs()[E.i];
+    if (x && v !== x.t) api.commit(L('글 고치기', 'Edit text'), tx => tx.set(E.i, { t: v, st: v.trim() ? (v === x.a ? 1 : 2) : 0 }), x.id);
+  } else if (ok && v.trim()) {
+    const sc = scan(), li = sc.L.push([page, ...E.rb]) - 1, here = index().get(page) || [];
+    const at = here.length ? here[here.length - 1] + 1 : segs().findIndex(y => y.ln && sc.L[y.ln[0]] && sc.L[y.ln[0]][0] > page);
+    const pos = at < 0 ? segs().length : at;
+    const seg = { id: (crypto.randomUUID?.() || String(Date.now() + Math.random())).replace(/-/g, '').slice(0, 8), s: '', t: v, a: '', st: 2, g: 1, h: false, ln: [li, li], bx: E.rb.slice(), fx: NS.Type.cur(), free: 1 };
+    api.commit(L('새 글상자', 'New text box'), tx => tx.splice(pos, 0, [seg]));
+    sel = pos; listKey = '';
+  }
+  E.o.remove();
+  drawBoxes(); syncList(); typeBar?.render();
+}
+// 쪽 하나를 내보낼 재료: 원본(번역을 얹고 글자 지우기를 켰으면 지운 그림)과 그 크기에 맞춘 글상자 HTML
+async function exportParts(pg){
+  const sc = scan(), src = await getSrc(), c = await src.canvas(pg, { max: 4096 });
+  let base = c;
+  if (st.overlay && st.erase && isManga()) {
+    const { boxes, key } = pageBoxes(c, pg), done = erased.get(key);   // 뷰어에서 이미 지운 쪽이면 그대로 쓴다
+    if (done) base = done;
+    else if (boxes.length) {
+      eraseUrls = eraseUrls || await NS.Manga.ensureModels(['ocr', 'erase'], L('글자를 지운 그림으로 내보내려면 지우기 모델이 필요합니다.', 'The erasing model is needed to export erased pages.'));
+      if (eraseUrls) { const r = await NS.Manga.erasePage(c, boxes, eraseUrls); base = document.createElement('canvas'); base.width = r.bitmap.width; base.height = r.bitmap.height; base.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.(); }
+    }
+  }
+  let text = null;
+  if (st.overlay && isManga()) {
+    const W = base.width, Hh = base.height, k = W / ($('.sv-layer', el)?.clientWidth || 800);
+    const host = document.createElement('div'); host.className = 'sv-page';
+    Object.assign(host.style, { position: 'fixed', left: '-200000px', top: '0', width: W + 'px', height: Hh + 'px', background: 'none', boxShadow: 'none' });
+    const lay = document.createElement('div'); lay.className = 'sv-layer'; host.append(lay); el.append(host);
+    lay.innerHTML = boxesHTML(pg, -1, true);
+    lay.querySelectorAll('.sv-ov').forEach(o => fitOv(o, W, null, k));
+    await document.fonts.ready;
+    text = NS.Draw.textOps(host); host.remove();
+  }
+  return { base, text };
+}
+function exportMenu(btn){
+  document.querySelector('#scanView .sv-menu')?.remove();
+  const m = document.createElement('div'); m.className = 'sv-menu';
+  m.innerHTML = `<button data-x="one">${L('이 쪽을 PNG로 저장…', 'Save this page as PNG…')}</button><button data-x="all">${L('모든 쪽을 폴더에 PNG로 저장…', 'Save all pages to a folder…')}</button>`;
+  el.append(m); const r = btn.getBoundingClientRect(); Object.assign(m.style, { left: Math.min(innerWidth - 240, r.left) + 'px', top: r.bottom + 4 + 'px' });
+  const close = () => { m.remove(); removeEventListener('mousedown', out, true); };
+  const out = ev => { if (!m.contains(ev.target)) close(); };
+  addEventListener('mousedown', out, true);
+  m.onclick = ev => { const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return; close(); finishEdit(true); NS.Draw.exportPages(x === 'one' ? [page] : pages(), x === 'all'); };
+}
+const drawHooks = {
+  api: () => api, scan, segs, proj, page: () => page, st: () => st, save,
+  visible: () => open && isManga(), erasedShown: () => cleanShown(),
+  textBoxes: () => isManga() ? itemsHere().filter(i => segs()[i].t?.trim()).map(i => ({ i, text: segs()[i].t, hv: !!segs()[i].hv, sel: i === sel })) : [],
+  selectBox: i => { if (tool !== 'select' && tool !== 'text') setTool('select'); if (!st.overlay) { st.overlay = true; save(); layout(true); draw(); } select(i); },
+  redrawText: () => drawBoxes(), tool: () => tool, setTool, prevTool: () => prevTool, exportParts,
+  progress: msg => { const r = $('#svEraseRun', el); if (msg) { r.hidden = false; r.textContent = msg; } else { r.hidden = !erasing; if (erasing) r.textContent = L('원래 글자 지우는 중…', 'Erasing the lettering…'); } },
+};
 // ---------- 글자 설정 막대 (ocr-type.js) ----------
 let typeBar = null;
 const typeCtx = {
-  get(){ const x = sel >= 0 && st.overlay ? segs()[sel] : null; return x && x.t?.trim() ? { style: NS.Type.styleOf(x), n: 1 } : { style: NS.Type.cur(), n: 0 }; },
+  get(){ if (editing && editing.i < 0) return { style: NS.Type.cur(), n: 0 }; const x = sel >= 0 && st.overlay ? segs()[sel] : null; return x && x.t?.trim() ? { style: NS.Type.styleOf(x), n: 1 } : { style: NS.Type.cur(), n: 0 }; },
   apply(patch, whole){
     const T = NS.Type, { style, n } = typeCtx.get(), next = T.clean(whole ? patch : { ...style, ...patch });
     if (n) { const x = segs()[sel]; api.commit(L('글자 설정', 'Text style'), tx => tx.set(sel, { fx: next }), x.id); }
     T.setCur(next);                    // 마지막으로 쓴 설정을 이어서 쓴다 (껐다 켜도 유지)
+    if (editing) restyleEditing(next, editing.o.style.fontSize);
     drawBoxes(); typeBar?.render();
   },
   preview(patch){
@@ -501,7 +691,7 @@ function syncList(){
     });
   });
   // 되돌리기 등으로 글자 설정·칸 위치가 바뀌면 다시 그린다
-  const fk = sel + '|' + items.map(i => JSON.stringify([s[i].fx || 0, s[i].bx || 0])).join();
+  const fk = sel + '|' + items.map(i => JSON.stringify([s[i].fx || 0, s[i].bx || 0, s[i].hv || 0])).join();
   if (fk !== fxKey) { const first = !fxKey; fxKey = fk; if (!first) { changed = true; typeBar?.render(); } }
   if (changed && st.overlay) drawBoxes();
 }
@@ -534,7 +724,7 @@ function tick(){
 // ---------- 움직임 ----------
 function goTo(no){
   const ps = pages(); if (!ps.includes(no) || no === page) { topKey = ''; return syncTop(); }
-  document.activeElement?.blur?.();
+  finishEdit(true); document.activeElement?.blur?.();
   page = no; sel = -1; typeBar?.render(); draw();
 }
 function step(d){ const ps = pages(), k = ps.indexOf(page) + d; if (k >= 0 && k < ps.length) goTo(ps[k]); }
@@ -586,6 +776,7 @@ function onClick(e){
   const b = e.target.closest('[data-sv]'), a = b?.dataset.sv;
   if (!a) {
     if (dragged) { dragged = false; return; }          // 끌어서 옮긴 뒤의 클릭은 무시
+    if (e.target.closest('.sv-ov.editing') || tool !== 'select' && e.target.closest('.sv-page')) return;
     const ov = e.target.closest('.sv-ov'); if (ov) return select(+ov.dataset.i);   // 칸 고르기 (두 번 누르면 글 고치기)
     const hit = e.target.closest('.sv-box'); if (hit) return focusItem(+hit.dataset.i);
     if (sel >= 0 && st.overlay && e.target.closest('.sv-page')) { sel = -1; el.querySelectorAll('.sv-item.on').forEach(it => it.classList.remove('on')); drawBoxes(); typeBar?.render(); return; }
@@ -604,6 +795,7 @@ function onClick(e){
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
+  if (a === 'export') return exportMenu(b);
   if (a === 'erase') { st.erase = !st.erase; save(); layout(true); return draw(); }
   if (a === 'show') { st.show = b.dataset.v; save(); return layout(true); }
   if (a === 'relink') return relink();
@@ -648,7 +840,7 @@ function onWheel(e){
 // 뷰어가 열려 있는 동안의 키. 원본 앱의 단축키(새 번역·검색 등)는 가려진 화면에 작용하므로 막고, 저장·되돌리기만 넘긴다
 function onKey(e){
   if (!open || document.querySelector('.scrim, .pop')) return;
-  const t = e.target, field = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''), ctrl = e.ctrlKey || e.metaKey, k = e.key;
+  const t = e.target, field = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || !!t.isContentEditable, ctrl = e.ctrlKey || e.metaKey, k = e.key;
   if (ctrl && k.toLowerCase() === 's') return;
   if (ctrl && !field && /^[zy]$/i.test(k)) return;
   e.stopPropagation();
@@ -670,6 +862,20 @@ function onKey(e){
     return;
   }
   if (ctrl || e.altKey) return;
+  // 도구 단축키 (만화)
+  if (isManga() && NS.Draw) {
+    const tk = { v: 'select', t: 'text', b: 'pen', e: 'erase', i: 'pick' }[k.toLowerCase()];
+    if (tk) { e.preventDefault(); return setTool(tk); }
+    if ((k === '[' || k === ']') && (tool === 'pen' || tool === 'erase')) { e.preventDefault(); return NS.Draw.bumpSize(k === ']' ? 1 : -1); }
+    if ((k === 'Delete' || k === 'Backspace') && sel >= 0 && st.overlay) {
+      e.preventDefault();
+      if (state().running) return api.toast(L('번역이 진행 중일 때는 뺄 수 없습니다.', 'Cannot remove while translating.'));
+      const i = sel; if (segs().length <= 1) return;
+      if (api.commit(L('글상자 지우기', 'Delete text box'), tx => tx.splice(i, 1))) { sel = -1; listKey = ''; syncList(); api.toast(L('글상자를 지웠습니다. Ctrl+Z로 되돌릴 수 있습니다.', 'Text box deleted. Ctrl+Z to undo.')); }
+      return;
+    }
+    if (k === 'Escape' && tool !== 'select') { e.preventDefault(); return setTool('select'); }
+  }
   if (k === 'Escape' && regionMode) { e.preventDefault(); regionMode = false; return layout(); }
   const rtl = !!scan()?.rtl;
   const d = k === 'PageDown' || k === ' ' ? 1 : k === 'PageUp' ? -1 : k === 'ArrowRight' ? (rtl ? -1 : 1) : k === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;

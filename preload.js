@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('duetNative', {
   readPath: p => ipcRenderer.invoke('read-path', p),
   pendingOpen: () => ipcRenderer.invoke('pending-open'),
   saveFile: opts => ipcRenderer.invoke('save-file', opts),
+  exportDir: () => ipcRenderer.invoke('export-dir'),
+  exportWrite: (name, data) => ipcRenderer.invoke('export-write', name, data),
   showInFolder: p => ipcRenderer.invoke('show-in-folder', p),
   openExternal: url => ipcRenderer.invoke('open-external', url),
   fetch: (id, url, init) => ipcRenderer.invoke('net-fetch', id, url, init),
