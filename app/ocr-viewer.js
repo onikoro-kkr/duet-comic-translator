@@ -60,6 +60,11 @@ const css = `
 #scanView .sv-rh.h-nw{left:0;top:0;cursor:nwse-resize}#scanView .sv-rh.h-n{left:50%;top:0;cursor:ns-resize}#scanView .sv-rh.h-ne{left:100%;top:0;cursor:nesw-resize}
 #scanView .sv-rh.h-e{left:100%;top:50%;cursor:ew-resize}#scanView .sv-rh.h-se{left:100%;top:100%;cursor:nwse-resize}#scanView .sv-rh.h-s{left:50%;top:100%;cursor:ns-resize}
 #scanView .sv-rh.h-sw{left:0;top:100%;cursor:nesw-resize}#scanView .sv-rh.h-w{left:0;top:50%;cursor:ew-resize}
+#scanView .sv-rh::after{content:'';position:absolute;inset:-6px}
+#scanView .sv-rh.sv-side{width:auto;height:auto;margin:0;border:0;background:none;box-shadow:none;border-radius:0;z-index:5}
+#scanView .sv-rh.sv-side::after{display:none}
+#scanView .sv-side.s-n{left:8px;right:8px;top:-5px;height:10px;cursor:ns-resize}#scanView .sv-side.s-s{left:8px;right:8px;bottom:-5px;height:10px;cursor:ns-resize}
+#scanView .sv-side.s-w{top:8px;bottom:8px;left:-5px;width:10px;cursor:ew-resize}#scanView .sv-side.s-e{top:8px;bottom:8px;right:-5px;width:10px;cursor:ew-resize}
 #scanView .sv-rh.h-n,#scanView .sv-rh.h-s,#scanView .sv-rh.h-e,#scanView .sv-rh.h-w{border-radius:50%}
 #scanView .sv-tip{position:fixed;z-index:1000;padding:3px 8px;border-radius:6px;background:rgba(20,20,20,.85);color:#fff;font-size:11.5px;pointer-events:none;white-space:nowrap}
 #scanView .sv-ed span{white-space:pre-wrap}
@@ -136,10 +141,13 @@ const css = `
 #scanView .sv-mini .mi-z input::-webkit-inner-spin-button{display:none}
 #scanView .sv-mini .mi-z button{min-width:18px;padding:0 3px;height:24px}
 #scanView .sv-mini .mi-c input{width:26px;height:24px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+#scanView .sv-mini .mi-ok{background:var(--accent);color:#fff;font-weight:700;min-width:30px}
+#scanView .sv-mini .mi-ok:hover{background:var(--accent);filter:brightness(1.1)}
+#scanView .sv-mini .mi-x{font-weight:700}
 #scanView .sv-mini .mi-sep{width:1px;height:18px;background:var(--line);margin:0 2px}
 #scanView .sv-edge{position:absolute;z-index:6;cursor:move}
-#scanView .sv-edge.e-t{left:-4px;right:-4px;top:-6px;height:8px}#scanView .sv-edge.e-b{left:-4px;right:-4px;bottom:-6px;height:8px}
-#scanView .sv-edge.e-l{top:-4px;bottom:-4px;left:-6px;width:8px}#scanView .sv-edge.e-r{top:-4px;bottom:-4px;right:-6px;width:8px}
+#scanView .sv-edge.e-t{left:-14px;right:-14px;top:-16px;height:11px}#scanView .sv-edge.e-b{left:-14px;right:-14px;bottom:-16px;height:11px}
+#scanView .sv-edge.e-l{top:-5px;bottom:-5px;left:-16px;width:11px}#scanView .sv-edge.e-r{top:-5px;bottom:-5px;right:-16px;width:11px}
 #scanView .sv-ed{outline:0;min-width:1em;white-space:pre-wrap;cursor:text;caret-color:var(--accent)}
 #scanView .sv-read{position:fixed;right:318px;top:66px;z-index:60;width:min(360px,calc(100% - 36px));background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 32px rgba(0,0,0,.28);padding:10px;display:flex;flex-direction:column;gap:8px}
 #scanView .sv-read-h{display:flex;align-items:center;font-size:13px}#scanView .sv-read-h .btn{height:26px;padding:0 8px}
@@ -496,7 +504,9 @@ function syncMini(){
     if (rg && editing.ed.contains(rg.startContainer)) { const rr = [...rg.getClientRects()].filter(q => q.width || q.height); if (rr.length) rect = rr.reduce((a, q) => ({ left: Math.min(a.left, q.left), top: Math.min(a.top, q.top), right: Math.max(a.right, q.right), bottom: Math.max(a.bottom, q.bottom) })); }
     if (!rect) rect = editing.mr || null;
     if (rect) editing.mr = rect;
-  } else if (!editing && sel >= 0 && st.overlay && (tool === 'select' || tool === 'text')) {
+  } else if (editing) {
+    rect = editing.o.getBoundingClientRect();              // 고르지 않고 고치는 중: 칸 위에 (✓ 확정·✕ 취소)
+  } else if (sel >= 0 && st.overlay && (tool === 'select' || tool === 'text')) {
     const o = $(`.sv-ov[data-i="${sel}"]`, el); if (o) rect = o.getBoundingClientRect();
   }
   const stage = $('#svStage', el)?.getBoundingClientRect();
@@ -504,7 +514,7 @@ function syncMini(){
   const s0 = typeCtx.get().style, part = editing && editing.sa !== editing.sb;
   if (!m) {
     m = document.createElement('div'); m.className = 'sv-mini'; el.append(m);
-    m.addEventListener('mousedown', e => { e.stopPropagation(); if (e.target.closest('button')) e.preventDefault(); });
+    m.addEventListener('mousedown', e => { e.stopPropagation(); if (!e.target.closest('input')) e.preventDefault(); });   // 글 고치는 칸의 초점을 뺏지 않는다
     m.addEventListener('click', e => {
       const b = e.target.closest('[data-m]'); if (!b) return; const k = b.dataset.m, s = typeCtx.get().style;
       if (k === 'font') T.pickFont(b, s.f, f => typeCtx.apply({ f }));
@@ -514,6 +524,8 @@ function syncMini(){
       else if (k === 'cpy') typeCtx.copy();
       else if (k === 'pst') typeCtx.paste();
       else if (k === 'edit' && sel >= 0) editInline(sel);
+      else if (k === 'ok') commitSel();
+      else if (k === 'cancel') { finishEdit(false); commitSel(); }
     });
     m.addEventListener('change', e => {
       const k = e.target.dataset.m;
@@ -528,7 +540,7 @@ function syncMini(){
     }, { passive: false });
   }
   const esc = api.esc, zv = s0.z || '', fam = T.family(s0.f);
-  const key = JSON.stringify([s0.f, s0.z, s0.c, s0.b, part]);
+  const key = JSON.stringify([s0.f, s0.z, s0.c, s0.b, part, !!editing]);
   if (m.dataset.k !== key && !m.contains(document.activeElement)) {
     m.dataset.k = key;
     m.innerHTML = `<button data-m="font" class="mi-font" style="font-family:${esc(fam)}" title="${esc(L('글꼴', 'Font'))}">${esc(s0.f || L('기본 글꼴', 'Default font'))} ▾</button>
@@ -538,14 +550,23 @@ function syncMini(){
       <button data-m="b" class="${s0.b ? 'on' : ''}" title="${esc(L('굵게 (Ctrl+B)', 'Bold (Ctrl+B)'))}"><b>B</b></button>
       <i class="mi-sep"></i>
       ${editing ? '' : `<button data-m="edit" title="${esc(L('글 고치기 (두 번 클릭)', 'Edit text (double-click)'))}">✎</button>`}
-      <button data-m="cpy" title="${esc(L('복사 (Ctrl+C)', 'Copy (Ctrl+C)'))}">${esc(L('복사', 'Copy'))}</button><button data-m="pst" title="${esc(L('붙여넣기 (Ctrl+V)', 'Paste (Ctrl+V)'))}">${esc(L('붙여넣기', 'Paste'))}</button>`;
+      <button data-m="cpy" title="${esc(L('복사 (Ctrl+C)', 'Copy (Ctrl+C)'))}">${esc(L('복사', 'Copy'))}</button><button data-m="pst" title="${esc(L('붙여넣기 (Ctrl+V)', 'Paste (Ctrl+V)'))}">${esc(L('붙여넣기', 'Paste'))}</button>
+      <i class="mi-sep"></i>
+      ${editing ? `<button data-m="cancel" class="mi-x" title="${esc(L('고친 글 취소', 'Cancel text changes'))}">✕</button>` : ''}<button data-m="ok" class="mi-ok" title="${esc(L('확정: 지금 상태로 두고 고르기를 풉니다 (Esc)', 'Commit and deselect (Esc)'))}">✓</button>`;
   }
   m.classList.remove('hide');
   const mw = m.offsetWidth, mh = m.offsetHeight;
-  let x = (rect.left + rect.right) / 2 - mw / 2, y = rect.top - mh - 10;
-  if (y < stage.top + 4) y = rect.bottom + 10;
+  const gap = editing ? 24 : 14;                           // 칸 바깥의 손잡이·옮기기 띠를 가리지 않게
+  let x = (rect.left + rect.right) / 2 - mw / 2, y = (editing ? editing.o.getBoundingClientRect().top : rect.top) - mh - gap;
+  if (y < stage.top + 4) y = (editing ? editing.o.getBoundingClientRect().bottom : rect.bottom) + gap;
   x = Math.max(stage.left + 4, Math.min(x, stage.right - mw - 4));
   m.style.left = x + 'px'; m.style.top = Math.min(y, stage.bottom - mh - 4) + 'px';
+}
+// 확정 (클립스튜디오의 ✓): 고치던 글을 저장하고 고르기를 풀어 아무것도 고르지 않은 상태로
+function commitSel(){
+  finishEdit(true);
+  sel = -1; el.querySelectorAll('.sv-item.on').forEach(it => it.classList.remove('on'));
+  $('.sv-mini', el)?.remove(); drawBoxes(); typeBar?.render();
 }
 // 마우스 위치를 기준으로 글꼴·크기 목록을 띄우기 위한 가짜 기준점
 const ptAt = (x, y) => ({ getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }), closest: () => null });
@@ -609,7 +630,15 @@ function onBoxDrag(e, o, resize){
   const W0 = b0[2] - b0[0], H0 = b0[3] - b0[1], corner = resize && resize.length === 2;
   const sty0 = ED ? ED.style : T && x ? T.styleOf(x) : null;
   // 모서리: 포토샵처럼 비율을 지켜 칸과 글자를 같은 배율로 → 줄 나뉨이 그대로. 자동 크기 칸도 지금 보이는 크기에서 시작
-  const z0 = sty0?.z || (corner ? Math.round(boxZ(o) * 10) / 10 : 0);
+  // 크기 바꾸기는 언제나 지금 보이는 글자 크기에서 시작 (자동 크기 칸이 변을 끄는 동안 글자를 줄이지 않게)
+  const z0 = sty0?.z || (resize ? Math.round(boxZ(o) * 10) / 10 : 0);
+  // 변(또는 Shift 모서리)으로 줄일 때: 지금 글자가 차지한 크기 밑으로는 줄이지 않는다 (줄이 밀려 새로 나뉘지 않게, 딱 멈춤)
+  let minW = 15, minH = 15;
+  if (resize) {
+    const rg = document.createRange(); rg.selectNodeContents(ED ? ED.ed : (o.querySelector('.t1') || o));
+    const tr = rg.getBoundingClientRect(), pad = parseFloat(getComputedStyle(o).paddingLeft) || 0;
+    if (tr.width && tr.height) { minW = Math.max(15, (tr.width + 2 * pad + 2) / r.width * 1000); minH = Math.max(15, (tr.height + 2 * pad + 2) / r.height * 1000); }
+  }
   $('.sv-mini', el)?.classList.add('hide');
   const keepHandles = fn => { const rh = [...o.querySelectorAll('.sv-rh, .sv-edge')]; rh.forEach(h => h.remove()); fn(); o.append(...rh); };
   const x0 = e.clientX, y0 = e.clientY; let nb = null, f = 1;
@@ -623,24 +652,26 @@ function onBoxDrag(e, o, resize){
       let w = Math.max(15, rr - l), h = Math.max(15, bb - t);
       const free = corner && ev.shiftKey;                // Shift: 비율을 풀고 칸만 (글자 크기 그대로)
       if (corner && !free) { const qw = w / W0, qh = h / H0, q = Math.max(15 / Math.min(W0, H0), Math.abs(qw - 1) >= Math.abs(qh - 1) ? qw : qh); w = W0 * q; h = H0 * q; }
-      if (ev.altKey) { const cx = (b0[0] + b0[2]) / 2, cy = (b0[1] + b0[3]) / 2; if (resize.includes('w') || resize.includes('e')) w = Math.max(15, W0 + 2 * Math.abs(w - W0) * Math.sign(w - W0)); if (resize.includes('n') || resize.includes('s')) h = Math.max(15, H0 + 2 * Math.abs(h - H0) * Math.sign(h - H0)); l = cx - w / 2; t = cy - h / 2; }
+      const keep = !corner || free;                      // 글자 크기를 그대로 두는 크기 바꾸기
+      if (keep) { w = Math.max(w, minW); h = Math.max(h, minH); }
+      if (ev.altKey) { const cx = (b0[0] + b0[2]) / 2, cy = (b0[1] + b0[3]) / 2; if (resize.includes('w') || resize.includes('e')) w = Math.max(keep ? minW : 15, W0 + 2 * Math.abs(w - W0) * Math.sign(w - W0)); if (resize.includes('n') || resize.includes('s')) h = Math.max(keep ? minH : 15, H0 + 2 * Math.abs(h - H0) * Math.sign(h - H0)); l = cx - w / 2; t = cy - h / 2; }
       else { l = resize.includes('w') ? b0[2] - w : b0[0]; t = resize.includes('n') ? b0[3] - h : b0[1]; }
       nb = [l, t, l + w, t + h];
       f = corner && !free ? w / W0 : 1;
     } else { const w = W0, h = H0, nx = Math.max(-w / 2, Math.min(1000 - w / 2, b0[0] + dx)), ny = Math.max(-h / 2, Math.min(1000 - h / 2, b0[1] + dy)); nb = [nx, ny, nx + w, ny + h]; }
     Object.assign(o.style, { left: nb[0] / 10 + '%', top: nb[1] / 10 + '%', width: (nb[2] - nb[0]) / 10 + '%', height: (nb[3] - nb[1]) / 10 + '%' });
     delete o.dataset.b0;
-    if (ED) keepHandles(() => { if (resize && corner && z0) restyleEditing(T.clean({ ...sty0, z: z0 * f })); growToText(o); });
-    else if (resize) fitOv(o, r.width, corner && z0 ? T.clean({ ...sty0, z: z0 * f }) : null);
+    if (ED) keepHandles(() => { if (resize && z0) restyleEditing(T.clean({ ...sty0, z: z0 * f })); growToText(o); });
+    else if (resize) fitOv(o, r.width, z0 ? T.clean({ ...sty0, z: z0 * f }) : null);
     else keepHandles(() => growToText(o));
-    tip(ev, resize ? `${Math.round(nb[2] - nb[0])} × ${Math.round(nb[3] - nb[1])}${corner && z0 ? ` · ${L('글자', 'text')} ${Math.round(z0 * f * 10) / 10}` : ''}` : '');
+    tip(ev, resize ? `${Math.round(nb[2] - nb[0])} × ${Math.round(nb[3] - nb[1])}${corner && z0 && f !== 1 ? ` · ${L('글자', 'text')} ${Math.round(z0 * f * 10) / 10}` : ''}` : '');
   };
   const up = () => {
     removeEventListener('mousemove', move); removeEventListener('mouseup', up); tip();
     if (!nb) { syncMini(); return; }
     dragged = true; setTimeout(() => { dragged = false; }, 0);
     const patch = { bx: nb.map(Math.round) };
-    if (corner && z0 && Math.abs(f - 1) > 0.005) patch.fx = T.clean({ ...sty0, z: Math.max(1, Math.round(z0 * f * 10) / 10) });
+    if (resize && z0 && (Math.abs(f - 1) > 0.005 || !sty0?.z)) patch.fx = T.clean({ ...sty0, z: Math.max(1, Math.round(z0 * f * 10) / 10) });   // 자동 크기 칸은 보이던 크기로 고정
     if (ED) {                                   // 고치는 중: 편집 상태와 고른 글자를 그대로 두고 칸만 바꾼다
       if (patch.fx) ED.style = patch.fx;
       if (ED.i >= 0) api.commit(resize ? L('칸 크기', 'Resize box') : L('칸 옮기기', 'Move box'), tx => tx.set(ED.i, patch), x.id);
@@ -761,7 +792,7 @@ function boxesHTML(pg, selI, forExport){
   return html;
 }
 // 고른 칸의 손잡이 8개: 모서리 = 글자도 같이 크기 조절, 변 = 칸만 (글자는 줄바꿈), Shift = 비율 유지, Alt = 가운데 기준
-const HANDLES = () => ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<i class="sv-rh h-${h}" data-h="${h}" title="${api.esc(h.length === 2 ? L('모서리: 칸과 글자를 함께 키우고 줄입니다 · Shift 비율 유지 · Alt 가운데 기준', 'Corner: scale the box and the text · Shift keep ratio · Alt from center') : L('변: 칸 크기만 바꿉니다 (글자는 줄바꿈) · Alt 가운데 기준', 'Edge: resize the box only (text reflows) · Alt from center'))}"></i>`).join('');
+const HANDLES = () => ['n', 'e', 's', 'w'].map(h => `<i class="sv-rh sv-side s-${h}" data-h="${h}"></i>`).join('') + ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<i class="sv-rh h-${h}" data-h="${h}" title="${api.esc(h.length === 2 ? L('모서리: 칸과 글자를 함께 키우고 줄입니다 · Shift 비율 유지 · Alt 가운데 기준', 'Corner: scale the box and the text · Shift keep ratio · Alt from center') : L('변: 칸 크기만 바꿉니다 (글자는 줄바꿈) · Alt 가운데 기준', 'Edge: resize the box only (text reflows) · Alt from center'))}"></i>`).join('');
 function drawBoxes(){
   const layer = $('.sv-layer', el), sc = scan(); if (!layer || !sc) return;
   if (editing) return;                                     // 글을 고치는 동안에는 다시 그리지 않는다
@@ -873,7 +904,7 @@ function editInline(i, rb){
   const style = x ? T.styleOf(x) : T.cur();
   o.classList.add('editing');
   o.querySelectorAll('.sv-rh').forEach(h => h.remove());
-  o.innerHTML = '<div class="sv-ed" contenteditable="plaintext-only" spellcheck="false"></div>' + HANDLES() + ['t', 'r', 'b', 'l'].map(d => `<i class="sv-edge e-${d}" title="${L('끌어서 칸 옮기기 (Ctrl+끌기는 어디서나)', 'Drag to move the box (Ctrl+drag anywhere)')}"></i>`).join('');
+  o.innerHTML = '<div class="sv-ed" contenteditable="plaintext-only" spellcheck="false"></div>' + HANDLES() + ['t', 'r', 'b', 'l'].map(d => `<i class="sv-edge e-${d}" title="${L('끌어서 칸 옮기기 (Ctrl+끌기는 어디서나)', 'Drag to move the box (Ctrl+drag anywhere)')}"></i>`).join('');   // 변 바로 바깥 띠: 옮기기
   const ed = o.firstChild, text0 = x ? (x.t || x.s || '') : '';
   const rs0 = x?.t && x.rs && x.rsT === x.t ? x.rs : null;
   editing = { i, o, ed, rb, auto: !style.z, style, sa: 0, sb: 0, rs0: JSON.stringify(rs0 || null) };
