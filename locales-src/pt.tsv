@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	Imagem PNG
 504	Escolha uma pasta para as imagens das páginas
+505	O número de frases não corresponde
+506	Não foi possível ler a resposta. Cole o bloco de código JSON completo que a IA deu.
+507	Traduzir copiando
+508	Frases não traduzidas desta página
+509	Todas as frases não traduzidas
+510	Página inteira (substituir traduções)
+511	Lote anterior
+512	Próximo lote
+513	Copia as instruções e o original de uma vez. Cole numa IA de chat (Gemini, Claude, ChatGPT…).
+514	Depois de copiar a resposta da IA, clique para preencher as traduções.
+515	Colar
+516	Mais
+517	Até
+518	Texto copiado
+519	Resposta da IA (também pode colar aqui)
+520	Preencher com este texto
+521	Lote
+522	Confira abaixo o texto colado.
+523	 frases preenchidas. Confira e copie o próximo lote.
+524	 frases preenchidas. Confira nas caixas de tradução.
+525	Copiado. Cole na IA, copie a resposta e clique em ② Colar.
+526	Não foi possível copiar. Copie o texto abaixo manualmente.
+527	Não foi possível ler a área de transferência. Cole na caixa abaixo.
+528	A área de transferência está vazia. Copie primeiro a resposta da IA.
+529	A área de transferência ainda tem as instruções copiadas. Copie a resposta da IA e clique de novo.
+530	Como traduzir
+531	Traduzir com API
+532	Insira primeiro uma chave de API nas Configurações.
+533	Sem API: copie para uma IA de chat como Gemini, Claude ou ChatGPT e cole a resposta de volta.
+534	Traduzir com a API as frases não traduzidas desta página
+535	Página via API
+536	Traduzir esta página copiando e colando numa IA de chat
+537	Página copiando

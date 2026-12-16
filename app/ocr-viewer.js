@@ -121,7 +121,8 @@ function build(){
       <span class="upd-slot"></span>
       <span class="sv-run" id="svRun" hidden></span>
       <button class="btn line" data-sv="stop" id="svStop" hidden>${L('번역 중지', 'Stop')}</button>
-      <button class="btn line" data-sv="trPage" id="svTrPage"></button>
+      <button class="btn line" data-sv="trPage" id="svTrPage" title="${L('이 쪽의 미번역 글을 API로 번역', 'Translate untranslated text on this page with the API')}"></button>
+      <button class="btn line" data-sv="trCopy" id="svTrCopy" title="${L('이 쪽의 글을 채팅 AI(Gemini·Claude·ChatGPT 등)에 복사해 붙여 넣어 번역', 'Translate this page by copying into a chat AI (Gemini, Claude, ChatGPT…)')}">${L('이 쪽 복사 번역', 'Copy-translate page')}</button>
       <button class="btn primary" data-sv="trAll" id="svTrAll"></button>
       <span class="sv-sep"></span>
       <button class="btn ghost" data-sv="editor" title="${L('문장을 목록으로 보며 고치는 화면. 돌아올 때는 위쪽 ‘만화 뷰어로 돌아가기’를 누르세요', 'Edit sentences as a list. To come back, press “Back to comic viewer” at the top')}">${L('문장 목록 화면', 'Sentence list')}</button>
@@ -706,9 +707,9 @@ function syncTop(){
   $('#svTitle', el).textContent = p.title;
   const pi = $('#svPage', el); if (pi !== document.activeElement) pi.value = ps.indexOf(page) + 1; pi.max = ps.length;
   $('#svCount', el).textContent = `/ ${api.fmt(ps.length)}`;
-  $('#svTrPage', el).textContent = `${L('이 쪽 번역', 'Translate page')} (${api.fmt(mine)})`;
+  $('#svTrPage', el).textContent = `${L('이 쪽 API 번역', 'API-translate page')} (${api.fmt(mine)})`;
   $('#svTrAll', el).textContent = `${L('전체 번역', 'Translate all')} (${api.fmt(all)})`;
-  $('#svTrPage', el).hidden = $('#svTrAll', el).hidden = !!run;
+  $('#svTrPage', el).hidden = $('#svTrAll', el).hidden = $('#svTrCopy', el).hidden = !!run;
   $('#svTrPage', el).disabled = !mine; $('#svTrAll', el).disabled = !all;
   $('#svStop', el).hidden = $('#svRun', el).hidden = !run;
   if (run) $('#svRun', el).textContent = `${L('번역 중', 'Translating')} ${api.fmt(info?.done || 0)} / ${api.fmt(info?.total || 0)}`;
@@ -811,8 +812,13 @@ function onClick(e){
   }
   // 번역: API 키가 없으면 원본 앱이 여기서 설정 창을 띄운다
   document.activeElement?.blur?.();
+  // 복사해서 번역: 화면 아래 막대에서 [복사] → 채팅 AI → [붙여넣기]. 채운 글은 목록과 말풍선에 바로 나온다
+  const manualOpt = { here: () => itemsHere(), onApplied: idxs => { syncList(); syncTop(); if (st.overlay) drawBoxes(); if (idxs.length) select(idxs[0]); } };
+  if (a === 'trCopy') return api.manual?.('page', manualOpt);
   const idx = (a === 'trAll' ? s.map((_, k) => k) : itemsHere()).filter(k => s[k].st === 0);
-  if (idx.length) api.translate(idx);
+  if (!idx.length) return;
+  if (a === 'trAll' && api.chooseTranslate) return api.chooseTranslate(idx, 'all', manualOpt);
+  api.translate(idx);
 }
 // 확대·축소: 마우스가 가리키던 그림 위치가 그대로 마우스 밑에 오도록 스크롤을 맞춘다
 function zoomAt(z, cx, cy){

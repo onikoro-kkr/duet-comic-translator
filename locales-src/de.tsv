@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	PNG-Bild
 504	Ordner für die Seitenbilder wählen
+505	Die Anzahl der Sätze stimmt nicht überein
+506	Antwort konnte nicht gelesen werden. Füge den ganzen JSON-Codeblock der KI ein.
+507	Per Kopieren übersetzen
+508	Unübersetzte Sätze dieser Seite
+509	Alle unübersetzten Sätze
+510	Ganze Seite (Übersetzungen überschreiben)
+511	Vorheriger Block
+512	Nächster Block
+513	Kopiert Anweisung und Original auf einmal. In eine Chat-KI (Gemini, Claude, ChatGPT …) einfügen.
+514	Nach dem Kopieren der KI-Antwort klicken, um die Übersetzungen einzufüllen.
+515	Einfügen
+516	Mehr
+517	Bis zu
+518	Kopierter Text
+519	Antwort der KI (kann auch hier eingefügt werden)
+520	Mit diesem Text einfüllen
+521	Block
+522	Prüfe den eingefügten Text unten.
+523	 Sätze eingefüllt. Prüfen und dann den nächsten Block kopieren.
+524	 Sätze eingefüllt. Prüfe sie in den Übersetzungsfeldern.
+525	Kopiert. In die Chat-KI einfügen, Antwort kopieren und ② Einfügen drücken.
+526	Kopieren fehlgeschlagen. Kopiere den Text unten selbst.
+527	Zwischenablage nicht lesbar. Füge unten direkt ein.
+528	Die Zwischenablage ist leer. Kopiere zuerst die Antwort der KI.
+529	In der Zwischenablage steht noch die kopierte Anweisung. Kopiere die KI-Antwort und klicke erneut.
+530	Übersetzungsweg
+531	Mit API übersetzen
+532	Zuerst in den Einstellungen einen API-Schlüssel eingeben.
+533	Ohne API: in eine Chat-KI wie Gemini, Claude oder ChatGPT kopieren und die Antwort zurück einfügen.
+534	Unübersetzte Sätze dieser Seite per API übersetzen
+535	Seite per API
+536	Diese Seite per Kopieren in eine Chat-KI übersetzen
+537	Seite per Kopieren

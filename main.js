@@ -1,5 +1,5 @@
 // Duet 만화 번역 (Duet Comic Translator) — Electron 메인 프로세스 (Duet 소설 번역에서 갈라져 나온 별도 프로그램)
-const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu, safeStorage, clipboard } = require('electron');
 // 외부 접속 차단: 업데이트 확인, 모델 받기, 사용자가 시킨 AI 번역 요청 말고는 인터넷에 나가지 않는다 (netguard.js)
 const guard = require('./netguard')({ extra: ['huggingface.co', '*.huggingface.co', '*.hf.co'] });
 const path = require('path');
@@ -175,6 +175,9 @@ ipcMain.handle('open-file', async () => {
   return readAsPayload(r.filePaths[0]);
 });
 ipcMain.handle('read-path', async (_e, p) => readAsPayload(p));
+// 복사해서 번역: 지시문+원문을 클립보드에 넣고, 채팅 AI의 답을 클립보드에서 읽는다 (사용자가 버튼을 누를 때만)
+ipcMain.handle('clip-write', (_e, t) => { clipboard.writeText(String(t ?? '')); return true; });
+ipcMain.handle('clip-read', () => clipboard.readText());
 ipcMain.handle('pending-open', () => { const p = pendingOpen; pendingOpen = null; return p; });
 ipcMain.handle('save-file', async (_e, { path: p, suggestedName, kind, data }) => {
   let target = p;

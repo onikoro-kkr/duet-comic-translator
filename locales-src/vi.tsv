@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	Ảnh PNG
 504	Chọn thư mục để lưu ảnh trang
+505	Số câu không khớp
+506	Không đọc được câu trả lời. Hãy dán toàn bộ khối mã JSON mà AI đưa ra.
+507	Dịch bằng sao chép
+508	Câu chưa dịch trong trang này
+509	Tất cả câu chưa dịch
+510	Cả trang (ghi đè bản dịch hiện có)
+511	Phần trước
+512	Phần sau
+513	Sao chép chỉ dẫn và nguyên văn cùng lúc. Dán vào AI trò chuyện (Gemini, Claude, ChatGPT…).
+514	Sau khi sao chép câu trả lời của AI, bấm để điền bản dịch.
+515	Dán
+516	Thêm
+517	Mỗi lần
+518	Nội dung được sao chép
+519	Câu trả lời của AI (cũng có thể dán vào đây)
+520	Điền từ nội dung này
+521	Phần
+522	Hãy kiểm tra nội dung đã dán bên dưới.
+523	 câu đã được điền. Kiểm tra rồi sao chép phần tiếp theo.
+524	 câu đã được điền. Hãy kiểm tra trong ô bản dịch.
+525	Đã sao chép. Dán vào AI, sao chép câu trả lời rồi bấm ② Dán.
+526	Không sao chép được. Hãy tự sao chép nội dung bên dưới.
+527	Không đọc được bộ nhớ tạm. Hãy dán trực tiếp vào ô bên dưới.
+528	Bộ nhớ tạm trống. Hãy sao chép câu trả lời của AI trước.
+529	Bộ nhớ tạm vẫn là chỉ dẫn vừa sao chép. Hãy sao chép câu trả lời của AI rồi bấm lại.
+530	Cách dịch
+531	Dịch bằng API
+532	Cần nhập khóa API trong Cài đặt trước.
+533	Không cần API: sao chép vào AI trò chuyện như Gemini, Claude, ChatGPT rồi dán câu trả lời trở lại.
+534	Dịch các câu chưa dịch của trang này bằng API
+535	Dịch trang bằng API
+536	Dịch trang này bằng cách sao chép vào AI trò chuyện
+537	Dịch trang bằng sao chép

@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	Imagen PNG
 504	Elige una carpeta para las imágenes de las páginas
+505	El número de frases no coincide
+506	No se pudo leer la respuesta. Pega el bloque de código JSON completo que dio la IA.
+507	Traducir copiando
+508	Frases sin traducir de esta página
+509	Todas las frases sin traducir
+510	Toda la página (sobrescribir traducciones)
+511	Lote anterior
+512	Lote siguiente
+513	Copia las instrucciones y el original de una vez. Pégalo en una IA de chat (Gemini, Claude, ChatGPT…).
+514	Tras copiar la respuesta de la IA, pulsa aquí para rellenar las traducciones.
+515	Pegar
+516	Más
+517	Hasta
+518	Texto que se copia
+519	Respuesta de la IA (también puedes pegarla aquí)
+520	Rellenar con este texto
+521	Lote
+522	Revisa abajo el texto pegado.
+523	 frases rellenadas. Revísalas y copia el siguiente lote.
+524	 frases rellenadas. Revísalas en las casillas de traducción.
+525	Copiado. Pégalo en la IA de chat, copia su respuesta y pulsa ② Pegar.
+526	No se pudo copiar. Copia tú el texto de abajo.
+527	No se pudo leer el portapapeles. Pega en el cuadro de abajo.
+528	El portapapeles está vacío. Copia primero la respuesta de la IA.
+529	El portapapeles aún tiene las instrucciones copiadas. Copia la respuesta de la IA y pulsa de nuevo.
+530	Cómo traducir
+531	Traducir con API
+532	Primero introduce una clave de API en Ajustes.
+533	Sin API: copia en una IA de chat como Gemini, Claude o ChatGPT y pega de vuelta su respuesta.
+534	Traducir con la API las frases sin traducir de esta página
+535	Traducir página con API
+536	Traducir esta página copiando y pegando en una IA de chat
+537	Traducir página copiando

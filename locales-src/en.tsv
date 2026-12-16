@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	PNG image
 504	Choose a folder for the page images
+505	Sentence count does not match
+506	Could not read the reply. Paste the whole JSON code block the AI gave you.
+507	Copy & paste translation
+508	Untranslated sentences on this page
+509	All untranslated sentences
+510	Whole page (overwrite existing translations)
+511	Previous batch
+512	Next batch
+513	Copies the prompt and source text at once. Paste it into a chat AI (Gemini, Claude, ChatGPT…).
+514	After copying the chat AI's reply, press this to fill in the translations.
+515	Paste
+516	More
+517	Up to
+518	Text to be copied
+519	AI's reply (you can also paste it here)
+520	Fill in from this text
+521	Batch
+522	Check the pasted text below.
+523	 sentences filled in. Check them, then copy the next batch.
+524	 sentences filled in. Check them in the translation boxes.
+525	Copied. Paste it into the chat AI, copy its reply, then press ② Paste.
+526	Could not copy. Copy the text below yourself.
+527	Could not read the clipboard. Paste into the box below.
+528	The clipboard is empty. Copy the chat AI's reply first.
+529	The clipboard still holds the copied prompt. Copy the chat AI's reply, then press this.
+530	How to translate
+531	Translate with API
+532	Enter an API key in Settings first.
+533	Without an API: copy into a chat AI such as Gemini, Claude or ChatGPT, then paste its reply back.
+534	Translate this page's untranslated sentences with the API
+535	API-translate page
+536	Translate this page by copying and pasting into a chat AI
+537	Copy-translate page

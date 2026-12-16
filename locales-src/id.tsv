@@ -503,3 +503,36 @@
 502	The default look of text placed in speech bubbles. Changes made in the viewer’s text bar carry over to the next boxes; “Default” (Alt+0) returns to this. Applied immediately.
 503	Gambar PNG
 504	Pilih folder untuk gambar halaman
+505	Jumlah kalimat tidak cocok
+506	Balasan tidak dapat dibaca. Tempel seluruh blok kode JSON dari AI.
+507	Terjemahkan dengan salin
+508	Kalimat belum diterjemahkan di halaman ini
+509	Semua kalimat belum diterjemahkan
+510	Seluruh halaman (timpa terjemahan)
+511	Bagian sebelumnya
+512	Bagian berikutnya
+513	Menyalin instruksi dan teks asli sekaligus. Tempel ke AI obrolan (Gemini, Claude, ChatGPT…).
+514	Setelah menyalin balasan AI, tekan untuk mengisi terjemahan.
+515	Tempel
+516	Lainnya
+517	Hingga
+518	Teks yang disalin
+519	Balasan AI (bisa juga ditempel di sini)
+520	Isi dari teks ini
+521	Bagian
+522	Periksa teks yang ditempel di bawah.
+523	 kalimat terisi. Periksa, lalu salin bagian berikutnya.
+524	 kalimat terisi. Periksa di kotak terjemahan.
+525	Tersalin. Tempel ke AI, salin balasannya, lalu tekan ② Tempel.
+526	Gagal menyalin. Salin sendiri teks di bawah.
+527	Papan klip tidak terbaca. Tempel langsung ke kotak di bawah.
+528	Papan klip kosong. Salin dulu balasan AI.
+529	Papan klip masih berisi instruksi yang disalin. Salin balasan AI lalu tekan lagi.
+530	Cara menerjemahkan
+531	Terjemahkan dengan API
+532	Masukkan kunci API di Pengaturan terlebih dahulu.
+533	Tanpa API: salin ke AI obrolan seperti Gemini, Claude, atau ChatGPT, lalu tempel balasannya kembali.
+534	Terjemahkan kalimat yang belum diterjemahkan di halaman ini dengan API
+535	Halaman via API
+536	Terjemahkan halaman ini dengan salin-tempel ke AI obrolan
+537	Halaman via salin
