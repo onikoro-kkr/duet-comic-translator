@@ -33,12 +33,3 @@ npm start
 npm run dist           # Windows 설치판·포터블 exe (dist/)
 ```
 배포: `package.json`의 `version`을 올리고 `v1.0.1` 같은 태그를 push하거나 Actions 탭 → **Release → Run workflow** → Windows에서 빌드해 Releases에 공개합니다. 설치판 사용자에게는 자동 업데이트로 전달됩니다.
-
----
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="branding/nyan-signal-studio-wide-white.svg">
-    <img src="branding/nyan-signal-studio-wide.svg" alt="Nyan☆Signal Studio" width="360">
-  </picture>
-</p>
