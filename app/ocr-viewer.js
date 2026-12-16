@@ -110,12 +110,13 @@ const css = `
 #scanView .sv-item:hover .sv-tools,#scanView .sv-item.on .sv-tools{opacity:1}
 #scanView .sv-tools button{width:24px;height:22px;border-radius:6px;color:var(--ink3);font-size:13px;line-height:1}
 #scanView .sv-tools button:hover{background:var(--hover);color:var(--ink)}
-#scanView .sv-tb{flex:none;display:flex;flex-direction:column;gap:4px;padding:8px 6px;border-right:1px solid var(--line);background:var(--panel)}
-#scanView .sv-tb button{width:36px;height:36px;border-radius:8px;color:var(--ink2);font-size:16px;line-height:1;display:grid;place-items:center}
+#scanView .sv-tb{flex:none;display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:2px 10px 10px}
+#scanView .sv-tb button{height:46px;border-radius:8px;color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid transparent}
+#scanView .sv-tb button .ti{font-size:16px;line-height:1;height:17px;display:grid;place-items:center}
+#scanView .sv-tb button .tl{font-size:10.5px;line-height:1;white-space:nowrap}
 #scanView .sv-tb button:hover{background:var(--hover);color:var(--ink)}
 #scanView .sv-tb button.on{background:var(--accent);color:#fff}
-#scanView .sv-tb button.sv-ai{font:700 12px/1 var(--sans,system-ui);letter-spacing:.02em}
-#scanView .sv-tb hr{border:0;border-top:1px solid var(--line);margin:2px 4px}
+#scanView .sv-tb button.sv-ai .ti{font:800 12.5px/1 var(--sans,system-ui);letter-spacing:.02em}
 #scanView.tool-text .sv-page:not(.orig){cursor:text}
 #scanView .sv-ov .tp-txt>span{white-space:pre-wrap}
 #scanView .sv-ov.editing{cursor:text;outline:1.5px dashed rgba(232,146,0,.95);overflow:visible;z-index:5}
@@ -150,16 +151,6 @@ function build(){
       <button class="btn ghost" data-sv="editor" title="${L('문장을 목록으로 보며 고치는 화면. 돌아올 때는 위쪽 ‘만화 뷰어로 돌아가기’를 누르세요', 'Edit sentences as a list. To come back, press “Back to comic viewer” at the top')}">${L('문장 목록 화면', 'Sentence list')}</button>
     </div>
     <div class="sv-body">
-      <div class="sv-tb" id="svTools">
-        <button data-tool="select" title="${L('고르기 — 글상자를 눌러 고르고, 끌어 옮기고, 두 번 눌러 글을 고칩니다 (V)', 'Select — click a text box, drag to move, double-click to edit (V)')}">↖</button>
-        <button data-tool="text" title="${L('글자 — 쪽을 누르거나 끌어서 새 글상자, 글상자를 누르면 바로 고치기 (T)', 'Text — click or drag on the page for a new text box; click a box to edit it (T)')}"><b>T</b></button>
-        <hr>
-        <button data-tool="pen" title="${L('펜 (B)', 'Pen (B)')}">✎</button>
-        <button data-tool="erase" title="${L('지우개 — 그림 레이어에 그린 것을 지웁니다 (E)', 'Eraser — erases what was drawn on a drawing layer (E)')}">⌫</button>
-        <button data-tool="pick" title="${L('스포이드 — 쪽의 색을 펜 색으로 (I, 펜에서 Alt+누르기)', 'Eyedropper (I, or Alt+click with the pen)')}">◉</button>
-        <hr>
-        <button data-tool="heal" class="sv-ai" title="${L('AI 지우개 — 지울 곳(배경 글자 등)을 칠하면 둘레 그림으로 메웁니다 (J). Ctrl+Z 되돌리기', 'AI eraser — paint over what to remove; it is filled from the surrounding art (J)')}">AI</button>
-      </div>
       <aside class="sv-side sv-left">
         <div class="sv-ph">${L('번역', 'Translation')}</div>
         <div class="sv-trbox">
@@ -186,10 +177,19 @@ function build(){
       <div class="sv-grip"></div>
       <div class="sv-stage" id="svStage"></div>
       <aside class="sv-right" id="svRight">
+        <div class="sv-ph">${L('도구', 'Tools')}</div>
+        <div class="sv-tb" id="svTools">
+          <button data-tool="select" title="${L('고르기 — 글상자를 눌러 고르고, 끌어 옮기고, 두 번 눌러 글을 고칩니다 (V)', 'Select — click a text box, drag to move, double-click to edit (V)')}"><span class="ti">↖</span><span class="tl">${L('고르기', 'Select')}</span></button>
+          <button data-tool="text" title="${L('글자 — 쪽을 누르거나 끌어서 새 글상자, 글상자를 누르면 바로 고치기 (T)', 'Text — click or drag on the page for a new text box; click a box to edit it (T)')}"><span class="ti"><b>T</b></span><span class="tl">${L('글자', 'Text')}</span></button>
+          <button data-tool="pen" title="${L('펜 (B)', 'Pen (B)')}"><span class="ti">✎</span><span class="tl">${L('펜', 'Pen')}</span></button>
+          <button data-tool="erase" title="${L('지우개 — 그림 레이어에 그린 것을 지웁니다 (E)', 'Eraser — erases what was drawn on a drawing layer (E)')}"><span class="ti">⌫</span><span class="tl">${L('지우개', 'Eraser')}</span></button>
+          <button data-tool="pick" title="${L('스포이드 — 쪽의 색을 펜 색으로 (I, 펜에서 Alt+누르기)', 'Eyedropper (I, or Alt+click with the pen)')}"><span class="ti">◉</span><span class="tl">${L('스포이드', 'Picker')}</span></button>
+          <button data-tool="heal" class="sv-ai" title="${L('AI 지우개 — 지울 곳(배경 글자 등)을 칠하면 둘레 그림으로 메웁니다 (J). Ctrl+Z 되돌리기', 'AI eraser — paint over what to remove; it is filled from the surrounding art (J)')}"><span class="ti">AI</span><span class="tl">${L('AI 지우개', 'AI eraser')}</span></button>
+        </div>
+        <div id="svPenWrap"><div class="sv-ph">${L('도구 설정', 'Tool options')}</div><div id="svPen"></div></div>
         <div class="sv-ph">${L('글자', 'Character')}</div>
         <div id="svType"></div>
         <div class="sv-note" id="svTypeOff">${L('말풍선에 번역을 얹으면 글꼴·크기·색을 여기서 바꿉니다.', 'Turn on “Translation in bubbles” to style text here.')}<br><button class="btn line" data-sv="overlay">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button></div>
-        <div id="svPenWrap"><div class="sv-ph">${L('도구 설정', 'Tool options')}</div><div id="svPen"></div></div>
         <div class="sv-ph">${L('레이어', 'Layers')}</div>
         <div id="svLayers"></div>
       </aside>
