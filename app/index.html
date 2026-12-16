@@ -83,6 +83,11 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .nav-item small{display:block;font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .nav-row{display:flex;align-items:center;gap:2px}
 .nav-foot .studio{padding:8px 10px 2px;opacity:.7}
+.upd-pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:15px;background:var(--teal);color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap;flex:none}
+.upd-pill:hover{filter:brightness(1.08)}
+.upd-pill.dl{background:var(--hover);color:var(--ink2);font-weight:500;cursor:default}
+.nav-foot .upd-slot:not(:empty){display:block;padding:2px 2px 8px}
+.nav-foot .upd-pill{width:100%}
 .nav-foot .studio img{height:30px;display:block}
 .nav-foot .studio-d,[data-theme=dark] .nav-foot .studio-l{display:none!important}
 [data-theme=dark] .nav-foot .studio-d{display:block!important}
@@ -2829,6 +2834,7 @@ function navHTML(){
     <label class="nav-search">${ic('search')}<input id="libQ" placeholder="${T('번역 기록 검색')}" value="${esc(S.libQuery)}" spellcheck="false"></label>
     <div class="nav-list" id="navList"></div>
     <div class="nav-foot">
+      <div class="upd-slot">${updPillHTML()}</div>
       ${window.DuetOCR ? `<button class="nav-item" data-act="ocr">${ic('text')}<span class="grow">${esc(DuetOCR.label(UI_LANG))}<small>${esc(DuetOCR.hint(UI_LANG))}</small></span></button>` : ''}
       <button class="nav-item" data-act="chooseDir" title="${esc(Lib.label())}">${ic('folder')}<span class="grow">${T('저장 폴더')}<small>${esc(shortPath(Lib.label()))}</small></span></button>
       <div class="nav-row"><button class="nav-item" data-act="settings">${ic('settings')}<span class="grow">${T('설정')}<small>${esc(aiLabel())}</small></span></button><button class="btn ghost icon" data-act="uiLang" title="Language · ${T('화면 언어')}">${ic('globe')}</button><button class="btn ghost icon" data-act="theme" title="${T('테마 전환')}">${ic(settings.theme === 'dark' ? 'sun' : 'moon')}</button></div>
@@ -3071,7 +3077,7 @@ function showKeys(){
 }
 
 // 추가 기능(스캔본·만화 뷰어 — app/ocr.js, ocr-manga.js, ocr-viewer.js)에 넘겨주는 앱 도구
-window.DuetOCR?.init({ modal, toast, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
+window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
   translate: idx => runTranslate(idx), retranslate: idx => runTranslate(idx, T('재번역')), stop: () => stopTranslate(true), touch: () => { S.dirty = true; persist(); },
   home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id),
   createProject: async (o, extend) => { await flushSave(); if (S.running) stopTranslate(); const p = newProject(o); extend?.(p); loadProject(p); S.dirty = true; await persist(); return p; } });
@@ -3286,7 +3292,17 @@ if (Native) {
 }
 // 설정 창 아래쪽 ‘업데이트 확인’ 버튼: 상태에 따라 글자와 동작이 바뀐다
 // (평소 = 확인 + 지금 버전 / 확인 중 / 받는 중 n% / 준비됨 → 누르면 업데이트 / 포터블 새 버전 → 누르면 다운로드 페이지)
+// 어느 화면에서든 보이는 업데이트 알림 (사이드바 아래, 만화 뷰어 위쪽)
+function updPillHTML(){
+  const u = S.update;
+  if (u?.state === 'ready') return `<button class="upd-pill" data-act="installUpdate" title="${T('다시 시작해서 업데이트')}">⬆ ${T('지금 업데이트')} v${esc(u.version)}</button>`;
+  if (u?.state === 'available') return `<button class="upd-pill" data-act="updatePage" title="${T('다운로드 페이지 열기')}">⬆ ${T('새 버전')} v${esc(u.version)}</button>`;
+  if (u?.state === 'downloading') return `<span class="upd-pill dl">${T('새 버전')} v${esc(u.version || '')} ${T('받는 중…')}${u.percent ? ` ${u.percent}%` : ''}</span>`;
+  return '';
+}
+function renderUpdPills(){ const h = updPillHTML(); document.querySelectorAll('.upd-slot').forEach(e => { if (e.innerHTML !== h) e.innerHTML = h; }); }
 function renderUpdateBox(){
+  renderUpdPills();
   const b = $('#upCheck'); if (!b) return;
   const u = S.updCheck?.state === 'checking' || S.updCheck?.state === 'latest' ? S.updCheck
     : ['ready', 'available', 'downloading'].includes(S.update?.state) ? S.update : S.updCheck;

@@ -87,6 +87,7 @@ function build(){
       <button class="btn ghost" data-sv="in" title="${L('크게 (+)', 'Zoom in (+)')}">＋</button>
       <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
       <span class="sv-grow"></span>
+      <span class="upd-slot"></span>
       <span class="sv-run" id="svRun" hidden></span>
       <button class="btn line" data-sv="stop" id="svStop" hidden>${L('번역 중지', 'Stop')}</button>
       <button class="btn line" data-sv="trPage" id="svTrPage"></button>
@@ -155,6 +156,7 @@ function show(){
   const p = proj();
   if (projId !== p.id) { closeSrc(); projId = p.id; page = 0; sel = -1; }
   open = true; el.hidden = false; listKey = topKey = '';
+  const us = $('.upd-slot', el); if (us) us.innerHTML = api.updPill?.() || '';
   const rec = [{ id: p.id, mode: p.scan.mode || 'book', ts: Date.now() }, ...(NS._prefs().recent || []).filter(r => r.id !== p.id)].slice(0, 12);
   NS._setPrefs({ recent: rec, seen: { ...(NS._prefs().seen || {}), [p.id]: p.scan.mode || 'book' } });
   const a = state().active;
