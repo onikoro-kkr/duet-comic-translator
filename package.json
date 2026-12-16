@@ -11,7 +11,8 @@
     "vendor": "esbuild vendor-entry.js --bundle --format=iife --global-name=AnthropicSDK --platform=browser --minify --outfile=app/vendor/anthropic-sdk.js && node scripts/copy-pdfjs.js && node scripts/copy-kuromoji.js && node scripts/copy-tesseract.js && node scripts/copy-ort.js && node scripts/build-locales.js",
     "vendor:manga": "node scripts/fetch-manga-models.js",
     "start": "npm run vendor && electron .",
-    "dist": "npm run vendor && electron-builder --win --publish never"
+    "dist": "npm run vendor && electron-builder --win --publish never",
+    "release": "npm run vendor && electron-builder --win --publish always"
   },
   "build": {
     "appId": "app.duet.comictranslator",
@@ -41,11 +42,19 @@
     "portable": {
       "artifactName": "DuetComicTranslator-Portable-${version}.exe"
     },
-    "copyright": "Copyright © 2026 Nyan Signal Studio"
+    "copyright": "Copyright © 2026 Nyan Signal Studio",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "onikoro-kkr",
+        "repo": "duet-comic-translator"
+      }
+    ]
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@tesseract.js-data/chi_sim": "1.0.0",

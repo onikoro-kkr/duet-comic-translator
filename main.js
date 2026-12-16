@@ -1,4 +1,4 @@
-// Duet Comic Translator — Electron 메인 프로세스 (Duet 소설 번역 작업실에서 갈라져 나온 별도 프로그램)
+// Duet 만화 번역 (Duet Comic Translator) — Electron 메인 프로세스 (Duet 소설 번역에서 갈라져 나온 별도 프로그램)
 const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
@@ -55,14 +55,13 @@ app.whenReady().then(() => {
 // ---- 자동 업데이트 (GitHub Releases) ----
 // 설치판: 새 버전을 백그라운드에서 받아 두고, 사용자가 ‘다시 시작’을 누르거나 앱을 끌 때 설치
 // 포터블판: 스스로 바꿀 수 없으므로 새 버전이 있다는 알림만 보낸다
-const RELEASES_URL = 'https://github.com/onikoro-kkr/duet-translator/releases';
+const RELEASES_URL = 'https://github.com/onikoro-kkr/duet-comic-translator/releases/latest';
 let updater = null, updState = null;
 const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
 const sendUpdate = info => { if (info.state !== 'error') updState = info; if (win && !win.isDestroyed()) win.webContents.send('update-status', info); };
 ipcMain.on('app-version', e => { e.returnValue = app.getVersion(); });
 function setupUpdater(){
-  // 이 프로그램은 Duet과 같은 저장소에서 배포되어, Duet의 '최신 릴리스'를 받아 오면 안 되므로 자동 업데이트를 쓰지 않는다
-  return;                       // 개발 모드(npm start)에서는 확인하지 않는다
+  if (!app.isPackaged) return;                       // 개발 모드(npm start)에서는 확인하지 않는다
   try { updater = require('electron-updater').autoUpdater; } catch { return; }
   updater.autoDownload = !portable;
   updater.autoInstallOnAppQuit = !portable;

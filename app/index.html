@@ -3288,7 +3288,6 @@ if (Native) {
 // (평소 = 확인 + 지금 버전 / 확인 중 / 받는 중 n% / 준비됨 → 누르면 업데이트 / 포터블 새 버전 → 누르면 다운로드 페이지)
 function renderUpdateBox(){
   const b = $('#upCheck'); if (!b) return;
-  b.remove(); return;   // 만화 번역기는 자동 업데이트를 쓰지 않는다 (새 버전은 GitHub Releases에서)
   const u = S.updCheck?.state === 'checking' || S.updCheck?.state === 'latest' ? S.updCheck
     : ['ready', 'available', 'downloading'].includes(S.update?.state) ? S.update : S.updCheck;
   const st = u?.state, ver = `<small style="opacity:.6;margin-left:4px">v${esc(APP_VERSION)}</small>`;
