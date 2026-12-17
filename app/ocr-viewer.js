@@ -193,6 +193,7 @@ function build(){
           <div class="sv-row2 sv-running"><span class="sv-run" id="svRun" hidden></span><button class="btn line" data-sv="stop" id="svStop" hidden>${L('번역 중지', 'Stop')}</button></div>
           <div class="sv-opts">
             <button class="btn ghost" data-sv="ocrPg" id="svOcrPg"></button>
+            <button class="btn ghost" data-sv="trashPg" id="svTrashPg" title="${L('이 쪽 그림을 화에서 빼서 서재 휴지통으로 옮깁니다 (말풍선·번역도 함께 보관, 되살리면 원래 자리로)', 'Move this page to the library trash (restorable)')}">🗑 ${L('이 쪽 빼기', 'Remove page')}</button>
             <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 텍스트로 보여 줍니다. 복사하거나 검색해 보세요. Esc로 끝', 'Drag over the page to read the text there, then copy or search it. Esc to stop')}">⬚ ${L('영역 글자 읽기', 'Read area text')}</button>
             <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
             <button class="btn ghost" data-sv="erase" id="svErase" title="${L('찾아낸 대사(말풍선 글자)를 지우기 모델로 자동으로 지우고 그 자리에 번역을 얹습니다. 끄면 흰 상자로 가립니다. 그림 위 배경 글자는 왼쪽 도구의 AI 지우개(J)로 직접 칠해 지우세요.', 'Automatically erase detected dialogue and place the translation there (off: cover with white boxes). Remove background lettering yourself with the AI eraser (J).')}">${L('대사 자동 지우기', 'Auto-erase dialogue')}</button>
@@ -327,7 +328,8 @@ function syncOcrBtn(){
   if (!el) return;
   const b = $('#svOcrPg', el); if (!b) return;
   const sc = scan(), d = sc?.done, undone = !!d && d[page - 1] === false;   // 그림만 넣은 쪽: 여기서 글자 인식
-    b.hidden = !(isManga() && sc?.kind === 'img' && NS._ocrPages); b.className = 'btn ' + (undone ? 'primary' : 'ghost');
+    b.hidden = !(isManga() && sc?.kind === 'img' && NS._ocrPages);
+  { const t = $('#svTrashPg', el); if (t) t.hidden = !(isManga() && sc?.kind === 'img' && NS.Lib?.trashPages && (sc.files?.length || 0) > 1); } b.className = 'btn ' + (undone ? 'primary' : 'ghost');
     b.textContent = undone ? L('🔍 이 쪽 글자 인식', '🔍 Recognize this page') : L('🔍 다시 인식', '🔍 Re-recognize');
     b.title = undone ? L('이 쪽은 아직 글자를 읽지 않았습니다. 누르면 이 쪽의 말풍선을 읽습니다.', 'This page has not been read yet.') : L('이 쪽의 말풍선을 다시 읽습니다 (번역이 있으면 묻습니다)', 'Read this page again');
 }
@@ -1391,6 +1393,7 @@ function onClick(e){
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'ocrPg') return NS._ocrPages?.(proj().id, [page]);
+  if (a === 'trashPg') return NS.Lib?.trashPages?.(proj().id, [page]);
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'export') return exportMenu(b);
   if (a === 'erase') { st.erase = !st.erase; if (st.erase && !st.overlay) st.overlay = true; save(); layout(true); return draw(); }

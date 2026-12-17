@@ -58,6 +58,7 @@ function renderHome(el){
   const { series, list, others, shorts } = groups();
   if (cur && !series.has(cur)) cur = null;
   el.closest('.home')?.classList.toggle('lb-in', !!cur);
+  if (inTrash) return renderTrash(el);
   if (curEp && !cur) { const e = entry(curEp); if (e) return renderEp(el, e); curEp = null; }   // 분류 안 됨·단편의 쪽 보기
   if (cur) {
     const eps = series.get(cur), e = curEp && eps.find(x => x.id === curEp);
@@ -65,7 +66,7 @@ function renderHome(el){
     return renderSeries(el, cur, eps);
   }
   let h = `<div class="recent-h"><span>${L('만화 서재', 'Comic library')}</span><span class="lb-hb"><span style="font-weight:500">${list.length}${L('개 작품', ' series')}</span>
-    <button class="btn line lb-sm" data-lb="import">＋ ${L('새 화 가져오기', 'Add an episode')}</button><button class="btn line lb-sm" data-lb="newSeries" title="${esc(L('빈 작품 폴더를 먼저 만들어 둡니다', 'Create an empty series folder'))}">＋ ${L('새 작품', 'New series')}</button><button class="btn line lb-sm" data-lb="importShort">＋ ${L('단편 가져오기', 'Add a one-shot')}</button></span></div>`;
+    <button class="btn line lb-sm" data-lb="import">＋ ${L('새 화 가져오기', 'Add an episode')}</button><button class="btn line lb-sm" data-lb="newSeries" title="${esc(L('빈 작품 폴더를 먼저 만들어 둡니다', 'Create an empty series folder'))}">＋ ${L('새 작품', 'New series')}</button><button class="btn line lb-sm" data-lb="importShort">＋ ${L('단편 가져오기', 'Add a one-shot')}</button><button class="btn ghost lb-sm" data-lb="trash" data-drop="trash" title="${esc(L('지운 화·뺀 쪽을 되살리거나 완전히 지웁니다 (여기로 끌어다 놓아도 됩니다)', 'Restore or permanently delete removed items (you can drop items here)'))}">🗑 ${L('휴지통', 'Trash')}<span class="lb-tc">${trashCount ? ` ${trashCount}` : ''}</span></button></span></div>`;
   if (!list.length) h += `<div class="lb-empty">${L('PDF나 그림을 넣으면 작품 폴더 → 화 폴더로 정리됩니다. 위 상자에 끌어다 놓거나 ‘새 화 가져오기’를 누르세요.', 'Drop a PDF or images above (or press “Add an episode”); they are filed as series → episode folders.')}</div>`;
   else h += `<div class="lb-grid">${list.map(([name, eps]) => {
     const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
@@ -87,6 +88,7 @@ function renderHome(el){
   }
   el.innerHTML = h;
   bind(el); loadThumbs(el);
+  if (trashCount == null && api().Native?.libTrashList && libDir()) api().Native.libTrashList(libDir()).then(l => { trashCount = l.length; const t = el.querySelector('.lb-tc'); if (t) t.textContent = trashCount ? ' ' + trashCount : ''; }).catch(() => {});
 }
 function renderSeries(el, name, eps){
   const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
@@ -165,7 +167,7 @@ function pageGrid(el, e, n){
         [L(`고른 ${m}쪽 맨 앞으로`, `Move ${m} pages to the front`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, 0)); }],
         [L(`고른 ${m}쪽 맨 뒤로`, `Move ${m} pages to the end`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, n)); }],
         [L('고르기 풀기', 'Clear selection'), () => sel.clear()],
-        [L(`고른 ${m}쪽 빼기…`, `Remove ${m} pages…`), () => removePages(grp.map(k => k + 1)), true],
+        [L(`고른 ${m}쪽 휴지통으로 (Delete)`, `Move ${m} pages to the trash`), () => removePages(grp.map(k => k + 1)), true],
       ]);
     }
     sel?.clear();
@@ -178,10 +180,7 @@ function pageGrid(el, e, n){
       ...(i < n - 1 ? [[L('한 칸 뒤로', 'Move later'), () => move(i + 1)], [L('맨 뒤로', 'Move to last'), () => move(n - 1)]] : []),
       [L('이 쪽 뷰어에서 열기', 'Open in the viewer'), () => b.click()],
       ...(N ? [[L('파일 위치 보기', 'Show the file'), async () => { const p = await api().readEntry(e.id); const f = p?.scan?.files?.[i]; if (f) N.showInFolder(f); }]] : []),
-      ...(n > 1 ? [[L('이 쪽 빼기…', 'Remove this page…'), async () => {
-        if (!await api().confirmBox(L('쪽 빼기', 'Remove page'), L(`${String(i + 1).padStart(3, '0')}쪽을 이 화에서 뺄까요? 그 쪽의 말풍선·번역도 함께 빠지고, 그림 파일은 휴지통으로 갑니다. 뒤 쪽 번호는 하나씩 당겨집니다.`, `Remove page ${i + 1}? Its bubbles and translations go too, and the image goes to the trash.`), L('빼기', 'Remove'), true)) return;
-        rewritePages(e.id, order.filter(k => k !== i));
-      }, true]] : []),
+      ...(n > 1 ? [[L('이 쪽 휴지통으로 (Delete)', 'Move this page to the trash (Delete)'), () => trashPages(e.id, [i + 1]), true]] : []),
     ];
     const r = { getBoundingClientRect: () => ({ right: ev.clientX + 1, bottom: ev.clientY, left: ev.clientX, top: ev.clientY }) };
     popMenu(r, items);
@@ -231,7 +230,7 @@ async function renamePage(e, i, n){
 }
 // 쪽 순서 다시 짜기: o = 새 순서대로 늘어놓은 예전 쪽 번호(0부터). 빠진 쪽은 지운다.
 // 파일 이름은 001, 002…로 다시 매기고, 말풍선·글자 칸·그림 레이어·지운 그림 보관 열쇠도 함께 옮긴다
-async function rewritePages(id, o){
+async function rewritePages(id, o, msg){
   try { await ownDir(id); } catch (er) { return api().toast(esc(er.message), 'err'); }
   const A = api(), N = A.Native, p = await A.readEntry(id), sc = p?.scan;
   if (!sc || sc.kind !== 'img' || !N?.libRenameFiles) return A.toast(L('그림으로 만든 만화 화에서만 쪽 순서를 바꿀 수 있습니다.', 'Only comic episodes made from images can be reordered.'), 'err');
@@ -257,7 +256,7 @@ async function rewritePages(id, o){
     thumbs.clear();
     NS.Viewer?.dropSrc?.(id);
     await A.updateEntry(id, { segs, scan });
-    A.toast(dropped.length ? L(`${dropped.length}쪽을 뺐습니다. 번호를 다시 매겼습니다.`, `Removed ${dropped.length} page(s) and renumbered.`) : L('쪽 순서를 바꾸고 파일 이름을 001부터 다시 매겼습니다.', 'Reordered and renumbered the pages.'), 'ok');
+    if (msg !== false) A.toast(msg || (dropped.length ? L(`${dropped.length}쪽을 뺐습니다. 번호를 다시 매겼습니다.`, `Removed ${dropped.length} page(s) and renumbered.`) : L('쪽 순서를 바꾸고 파일 이름을 001부터 다시 매겼습니다.', 'Reordered and renumbered the pages.')), 'ok', 6000);
   } catch (er) { A.toast(L('쪽 순서를 바꾸지 못했습니다: ', 'Could not reorder the pages: ') + esc(er.message), 'err', 8000); }
   redrawEp();
 }
@@ -404,20 +403,121 @@ document.addEventListener('keydown', ev => {
 async function removePages(pgs){
   const e = entry(curEp); if (!e || !pgs.length) return;
   const n = e.pages || selItems().length; if (pgs.length >= n) return api().toast(L('쪽을 모두 뺄 수는 없습니다. 화를 지우려면 ⋯ → 삭제를 쓰세요.', 'You cannot remove every page.'), 'err');
-  if (!await api().confirmBox(L('쪽 빼기', 'Remove pages'), L(`고른 ${pgs.length}쪽을 이 화에서 뺄까요? 그 쪽의 말풍선·번역도 함께 빠지고, 그림 파일은 휴지통으로 갑니다. 남은 쪽은 001부터 다시 매겨집니다.`, `Remove ${pgs.length} page(s)? Their bubbles and translations go too, and the images go to the trash.`), L('빼기', 'Remove'), true)) return;
-  const drop = new Set(pgs.map(p => p - 1));
   sel?.clear();
-  return rewritePages(e.id, [...Array(n).keys()].filter(k => !drop.has(k)));
+  return trashPages(e.id, pgs);
+}
+// ---------- 서재 휴지통 ----------
+// 화를 지우면 번역 기록(.duet)과 쪽 그림 폴더가, 쪽을 빼면 그 그림과 말풍선·번역이 저장 폴더의 .duet-trash 로 간다.
+// 휴지통에서 되살리면 원래 자리(쪽은 원래 번호 자리)로, ‘완전히 삭제’는 Windows 휴지통을 거치지 않고 바로 지운다
+let inTrash = false, trashCount = null;
+const libDir = () => api().settings.libraryDir;
+async function trashEps(ids){
+  const A = api(), N = A.Native, lib = libDir(); if (!N?.libTrashPut || !lib) return;
+  let n = 0;
+  for (const id of ids) {
+    const e = entry(id); if (!e) continue;
+    if (A.state().proj?.id === id) await A.home();                 // 열려 있으면 저장하고 닫은 뒤 옮긴다
+    const dir = e.epDir && inLib(e.epDir) ? e.epDir : '';
+    await N.libTrashPut(lib, { kind: 'ep', entryId: id, title: e.title, series: e.series, ep: e.ep, oneshot: e.oneshot, pages: e.pages, total: e.total,
+      coverName: dir && e.cover?.startsWith(dir) ? e.cover.slice(dir.length + 1) : '' }, [e.path, ...(dir ? [dir] : [])]);
+    n++;
+  }
+  if (curEp && ids.includes(curEp)) curEp = null;
+  trashCount = null; thumbs.clear(); await A.refreshLib();
+  A.toast(L(`${n}개를 서재 휴지통으로 옮겼습니다. 휴지통에서 되살릴 수 있습니다.`, `Moved ${n} to the library trash.`), 'ok', 6000);
+}
+// 쪽 빼기 → 휴지통: 그 쪽 그림 + 말풍선·글자 칸·그림 레이어를 함께 보관
+async function trashPages(id, pgs){
+  const A = api(), N = A.Native, lib = libDir();
+  try { await ownDir(id); } catch (er) { return A.toast(esc(er.message), 'err'); }
+  const p = await A.readEntry(id), sc = p?.scan; if (!sc) return;
+  const n = sc.files.length; pgs = [...new Set(pgs)].filter(pg => pg >= 1 && pg <= n).sort((a, b) => a - b);
+  if (!pgs.length) return;
+  if (pgs.length >= n) return A.toast(L('쪽을 모두 뺄 수는 없습니다. 화를 지우려면 ⋯ → 휴지통으로를 쓰세요.', 'You cannot remove every page.'), 'err');
+  const pages = pgs.map(pg => {
+    const li = sc.L.map((l, k) => l[0] === pg ? k : -1).filter(k => k >= 0), loc = new Map(li.map((k, j) => [k, j]));
+    return { pg, name: sc.names?.[pg - 1] || '', tok: sc.tok?.[pg - 1], done: sc.done ? sc.done[pg - 1] : true, draw: sc.draw?.[pg] || null,
+      L: li.map(k => sc.L[k].slice(1)), segs: p.segs.filter(x => x.ln && sc.L[x.ln[0]]?.[0] === pg).map(x => ({ ...x, ln: [loc.get(x.ln[0]), loc.get(x.ln[1]) ?? loc.get(x.ln[0])] })) };
+  });
+  await N.libTrashPut(lib, { kind: 'pages', entryId: id, title: p.title, pages }, pgs.map(pg => sc.files[pg - 1]));
+  const drop = new Set(pgs.map(pg => pg - 1));
+  trashCount = null;
+  await rewritePages(id, [...Array(n).keys()].filter(k => !drop.has(k)), L(`${pgs.map(x => String(x).padStart(3, '0')).join(', ')}쪽을 서재 휴지통으로 옮겼습니다. 휴지통에서 원래 자리로 되살릴 수 있습니다.`, `Moved ${pgs.length} page(s) to the library trash.`));
+  if (NS.Viewer?.isOpen?.() && A.state().proj?.id === id) NS.Viewer.reload(Math.min(pgs[0], n - pgs.length));
+}
+async function restoreTrash(item){
+  const A = api(), N = A.Native, lib = libDir();
+  if (item.kind === 'ep') {
+    const r = await N.libTrashRestore(lib, item.id);
+    await A.refreshLib();
+    const e = entry(item.entryId);
+    // 같은 이름이 새로 생겨 다른 이름으로 돌아왔으면 쪽 그림 경로를 고친다
+    const from = r.meta.moved[1]?.from, to = r.paths[1];
+    if (e && from && to && from !== to) { const p = await A.readEntry(e.id); await A.updateEntry(e.id, { epDir: to, scan: { ...p.scan, files: p.scan.files.map(f => f.startsWith(from) ? to + f.slice(from.length) : f) } }); }
+    A.toast(L(`“${esc(item.title)}”을(를) 되살렸습니다.`, `Restored “${esc(item.title)}”.`), 'ok');
+  } else {
+    const e = entry(item.entryId);
+    if (!e) {                                                     // 화가 없어졌으면 분류 안 된 만화로 되살린다 (그림만)
+      const dir = await N.libEpDir(lib, L('미분류', 'Unsorted'), item.title);
+      const r = await N.libTrashRestore(lib, item.id, dir);
+      await NS._addOnly(r.paths.map((f, k) => ({ name: item.pages[k]?.name || f.split(/[\\/]/).pop(), duetPath: f })), { title: item.title, epDir: dir });
+      return;
+    }
+    const dir = await ownDir(e.id), r = await N.libTrashRestore(lib, item.id, dir);
+    const p = await A.readEntry(e.id), sc = p.scan, n0 = sc.files.length, L0 = sc.L.length;
+    const LL = sc.L.slice(), segs = p.segs.slice(), draw = { ...(sc.draw || {}) };
+    item.pages.forEach((q, k) => {
+      const pg = n0 + k + 1, base = LL.length;
+      q.L.forEach(l => LL.push([pg, ...l]));
+      q.segs.forEach(x => segs.push({ ...x, ln: [x.ln[0] + base, x.ln[1] + base] }));
+      if (q.draw) draw[pg] = q.draw;
+    });
+    const scan = { ...sc, L: LL, draw, files: sc.files.concat(r.paths), names: (sc.names || []).concat(item.pages.map(q => q.name)), pages: [1, n0 + r.paths.length],
+      ...(sc.tok ? { tok: sc.tok.concat(item.pages.map(q => q.tok || NS._tok())) } : {}), ...(sc.done ? { done: sc.done.concat(item.pages.map(q => q.done !== false)) } : {}) };
+    NS.Viewer?.dropSrc?.(e.id);
+    await A.updateEntry(e.id, { segs, scan });
+    const order = [...Array(n0).keys()];                           // 원래 번호 자리로
+    item.pages.forEach((q, k) => order.splice(Math.min(q.pg - 1, order.length), 0, n0 + k));
+    await rewritePages(e.id, order, L(`“${esc(item.title)}”에 ${item.pages.map(q => String(q.pg).padStart(3, '0')).join(', ')}쪽을 되살렸습니다.`, `Restored ${item.pages.length} page(s) to “${esc(item.title)}”.`));
+  }
+  trashCount = null;
+}
+async function purgeTrash(item){
+  const A = api();
+  if (!await A.confirmBox(L('완전히 삭제', 'Delete permanently'), item ? L(`“${esc(item.title)}”${item.kind === 'pages' ? `의 ${item.pages.length}쪽` : ''}을(를) 완전히 삭제할까요?<br><b>Windows 휴지통을 거치지 않고 바로 지워져 되돌릴 수 없습니다.</b>`, `Delete permanently? This cannot be undone.`) : L('휴지통을 비울까요? 안의 것들이 <b>모두 완전히 삭제되어 되돌릴 수 없습니다.</b>', 'Empty the trash? Everything in it is deleted permanently.'), L('완전히 삭제', 'Delete permanently'), true)) return false;
+  await A.Native.libTrashPurge(libDir(), item ? item.id : null);
+  trashCount = null;
+  A.toast(item ? L('완전히 삭제했습니다.', 'Deleted permanently.') : L('휴지통을 비웠습니다.', 'Trash emptied.'), 'ok');
+  return true;
+}
+async function renderTrash(el){
+  const A = api(), N = A.Native;
+  el.innerHTML = `<div class="lb-head"><button class="btn ghost lb-sm" data-lb="trashBack">← ${L('서재', 'Library')}</button>
+      <span class="lb-crumb"><span class="lb-dim">${L('서재', 'Library')} ›</span> 🗑 <b>${L('휴지통', 'Trash')}</b></span><span style="flex:1"></span>
+      <button class="btn line lb-sm danger" data-lb="trashEmpty">${L('휴지통 비우기', 'Empty trash')}</button></div>
+    <p class="lb-dim" style="margin:0 0 10px;font-size:12.5px">${L('되살리면 원래 자리로 돌아갑니다(뺀 쪽은 원래 번호 자리로). ‘완전히 삭제’는 Windows 휴지통을 거치지 않고 바로 지웁니다.', 'Restore puts things back where they were. “Delete permanently” skips the Windows Recycle Bin.')}</p>
+    <div class="lb-rows" id="lbTrash"><div class="lb-empty">${L('읽는 중…', 'Loading…')}</div></div>`;
+  bind(el);
+  const list = N?.libTrashList ? await N.libTrashList(libDir()) : [];
+  trashCount = list.length; el._trash = list;
+  if (!inTrash) return;
+  $('#lbTrash', el).innerHTML = list.length ? list.map((t, k) => {
+    const cover = t.kind === 'pages' ? t.files[0] : t.coverName && t.files[1] ? t.files[1] + '/' + t.coverName : '';
+    const what = t.kind === 'pages' ? L(`“${esc(t.title)}”에서 뺀 ${t.pages.length}쪽 (${t.pages.map(q => String(q.pg).padStart(3, '0')).join(', ')})`, `${t.pages.length} page(s) from “${esc(t.title)}”`)
+      : `${esc(t.title)} <span class="lb-dim">· ${t.series ? esc(t.series) : t.oneshot ? L('단편', 'One-shot') : L('분류 안 됨', 'Unsorted')} · ${t.pages || 0}${L('쪽', 'p')} · ${t.total || 0}${L('개 말풍선', ' bubbles')}</span>`;
+    return `<div class="lb-row" data-tk="${k}"><span class="lb-th">${cover ? `<img data-cover="${esc(cover)}" alt="" draggable="false">` : '<span>📄</span>'}</span>
+      <div class="lb-info"><div class="lb-t">${what}</div><div class="lb-s">${L('지운 때', 'Deleted')} ${esc(A.relTime ? A.relTime(t.deletedAt) : '')}</div></div>
+      <div class="lb-acts"><button class="btn line lb-sm" data-lb="trashRestore">↩ ${L('되살리기', 'Restore')}</button><button class="btn line lb-sm danger" data-lb="trashPurge">${L('완전히 삭제', 'Delete permanently')}</button></div></div>`;
+  }).join('') : `<div class="lb-empty">${L('휴지통이 비어 있습니다.', 'The trash is empty.')}</div>`;
+  $('[data-lb="trashEmpty"]', el).disabled = !list.length;
+  loadThumbs(el);
 }
 // 고른 쪽들을 한 덩어리로 옮기기: to = 원래 순서에서 그 앞에 놓일 쪽(0부터, n이면 맨 뒤)
 const moveBlock = (n, group, to) => { const g = new Set(group), rest = [...Array(n).keys()].filter(k => !g.has(k)), at = rest.filter(k => k < to).length; return [...rest.slice(0, at), ...[...g].sort((a, b) => a - b), ...rest.slice(at)]; };
 // 고른 화·만화 여러 개 지우기
 async function removeMany(ids){
   const list = ids.map(entry).filter(Boolean); if (!list.length) return;
-  if (list.length === 1) return removeEp(list[0]);
-  if (!await api().confirmBox(L('여러 개 삭제', 'Delete'), L(`고른 ${list.length}개의 번역 기록과 쪽 그림 폴더를 휴지통으로 옮길까요?<br><small>${list.map(e => esc(e.title)).join(', ')}</small>`, `Move ${list.length} item(s) and their page folders to the trash?`), L('삭제', 'Delete'), true)) return;
-  for (const e of list) { await api().removeEntry(e.id); if (e.epDir && inLib(e.epDir)) await api().Native?.libTrash(e.epDir).catch(() => {}); }
-  sel?.clear(); api().toast(L(`${list.length}개를 삭제했습니다. 휴지통에서 되살릴 수 있습니다.`, `Deleted ${list.length}.`), 'ok');
+  sel?.clear(); return trashEps(list.map(e => e.id));
 }
 function bind(el){
   if (el._lbBound) return; el._lbBound = true;
@@ -433,7 +533,7 @@ function bind(el){
     popMenu(at, [
       [L(`${n}개 단편 만화로`, `Make ${n} one-shots`), () => run(toShort)],
       [L(`${n}개 분류 안 된 만화로 빼기`, `Move ${n} to Unsorted`), () => run(toNone)],
-      [L(`${n}개 삭제…`, `Delete ${n}…`), () => removeMany(ids), true],
+      [L(`${n}개 휴지통으로 (Delete)`, `Move ${n} to the trash`), () => removeMany(ids), true],
     ]);
   });
   // 끌어 놓기: 분류 안 된 만화·단편·화 폴더 → 작품 카드(새 화) / 화 폴더(이어 붙이기) / 단편 / 분류 안 함
@@ -475,6 +575,7 @@ function bind(el){
         else if (k === 'short') await toShort(id);
         else if (k === 'none') await toNone(id);
       }
+      if (k === 'trash') { await trashEps(ids); }
       sel.clear();
     } catch (e) { api().toast(L('옮기지 못했습니다: ', 'Could not move it: ') + esc(e.message), 'err', 7000); }
     renderHome(el);
@@ -493,6 +594,16 @@ function bind(el){
       if (!pgs) { const p = await api().readEntry(id); pgs = (p?.scan?.done || []).map((d, i) => d ? 0 : i + 1).filter(Boolean); }
       if (!pgs.length) return api().toast(L('모든 쪽을 이미 읽었습니다. 다시 읽을 쪽을 골라(Ctrl+클릭·끌어서 고르기) 누르세요.', 'Every page is read. Select pages to recognize again.'), 'ok', 6000);
       sel?.clear(); return NS._ocrPages(id, pgs);
+    }
+    if (k === 'trash') { inTrash = true; cur = curEp = null; return renderHome(el); }
+    if (k === 'trashBack') { inTrash = false; return renderHome(el); }
+    if (k === 'trashEmpty') { if (await purgeTrash(null)) renderHome(el); return; }
+    if (k === 'trashRestore' || k === 'trashPurge') {
+      const t = el._trash?.[+b.closest('[data-tk]')?.dataset.tk]; if (!t) return;
+      b.disabled = true;
+      try { if (k === 'trashRestore') await restoreTrash(t); else if (!await purgeTrash(t)) { b.disabled = false; return; } }
+      catch (er) { api().toast(esc(er.message), 'err', 7000); }
+      return renderHome(el);
     }
     if (k === 'aiTr') return aiTranslate(id);
     if (k === 'copySrc') return copySource(id);
@@ -547,7 +658,7 @@ function moreMenu(btn, id){
     ...(e.series || e.oneshot ? [[L('분류 안 된 만화로 빼기', 'Move to Unsorted'), () => toNone(e.id).then(() => api().refreshLib())]] : []),
     ...(N && (e.epDir || e.cover) ? [[L('쪽 그림 폴더 열기', 'Open the page folder'), () => N.openFolder(e.epDir || e.cover.replace(/[\\/][^\\/]+$/, ''))]] : []),
     ...(N && e.path ? [[L('번역 기록 파일 위치 보기', 'Show the project file'), () => N.showInFolder(e.path)]] : []),
-    [L('삭제…', 'Delete…'), () => removeEp(e), true],
+    [L('휴지통으로 (Delete)', 'Move to the trash (Delete)'), () => removeEp(e), true],
   ];
   popMenu(btn, items);
 }
@@ -648,13 +759,7 @@ async function renameSeries(name){
   for (const e of groups().series.get(name) || []) await api().updateEntry(e.id, { series: nn, title: e.title === titleOf(name, e.ep) ? titleOf(nn, e.ep) : e.title });
   cur = nn; api().refreshLib();
 }
-async function removeEp(e){
-  const ok = await api().confirmBox(L('화 삭제', 'Delete episode'), L(`“${esc(e.title)}”의 번역 기록${e.epDir ? '과 쪽 그림 폴더' : ''}를 휴지통으로 옮길까요?`, `Move “${esc(e.title)}”${e.epDir ? ' and its page folder' : ''} to the trash?`), L('삭제', 'Delete'), true);
-  if (!ok) return;
-  await api().removeEntry(e.id);
-  if (e.epDir && inLib(e.epDir) && api().Native) await api().Native.libTrash(e.epDir).catch(() => {});
-  api().toast(L('삭제했습니다. 휴지통에서 되살릴 수 있습니다.', 'Deleted. You can restore it from the trash.'), 'ok');
-}
+async function removeEp(e){ return trashEps([e.id]); }
 
 // 압축 파일(ZIP·CBZ) 안의 그림 꺼내기 — 파일 이름 순서(폴더 포함) 그대로
 const isZip = f => /\.(zip|cbz)$/i.test(f.name);
@@ -1043,7 +1148,7 @@ async function dropFiles(files, target){
   return importNew(null, files);
 }
 function showEp(id){ const e = entry(id); if (!e) return; cur = e.series || null; curEp = id; refreshEp(); }
-NS.Lib = { dropFiles, showEp, refreshEp, renderHome, importNew, zip, pdf, openEp, exportEp };
+NS.Lib = { dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
 // 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
 setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
 })();

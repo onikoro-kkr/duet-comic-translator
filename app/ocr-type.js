@@ -21,9 +21,9 @@ const $ = (s, el = document) => el.querySelector(s);
 // c 글자색 · o 외곽선 색 · ow 외곽선 두께 · o2/ow2 그 바깥의 얇은 테두리(흰 테두리를 배경과 뚜렷하게 가르는 선)
 // n1/n2 외곽선·바깥 끄기 (1 = 끔, 두께는 그대로 기억)
 // lh 행간(%) · ls 자간(1/1000 em) · al 정렬(0 가운데 · 1 앞 · 2 뒤)
-const DEF = { f: '', z: 0, c: '#111111', o: '#ffffff', ow: 3, o2: '#111111', ow2: 1, b: 1, v: 0, lh: 125, ls: 0, al: 0, n1: 0, n2: 0 };
+const DEF = { f: '', z: 0, c: '#111111', o: '#ffffff', ow: 3, o2: '#111111', ow2: 1, b: 1, v: 0, lh: 125, ls: 0, al: 0, n1: 0, n2: 0, a: 100 };   // a 글자 불투명도(%)
 const KEYS = Object.keys(DEF);
-const clean = st => { const o = {}; for (const k of KEYS) o[k] = st?.[k] ?? DEF[k]; o.z = Math.max(0, Math.min(400, +o.z || 0)); o.ow = Math.max(0, Math.min(12, +o.ow || 0)); o.ow2 = Math.max(0, Math.min(6, +o.ow2 || 0)); o.n1 = o.n1 ? 1 : 0; o.n2 = o.n2 ? 1 : 0; o.b = o.b ? 1 : 0; o.v = o.v ? 1 : 0; o.lh = Math.max(60, Math.min(300, Math.round(+o.lh || 125))); o.ls = Math.max(-300, Math.min(800, Math.round(+o.ls || 0))); o.al = [0, 1, 2].includes(+o.al) ? +o.al : 0; o.z = Math.round(o.z * 10) / 10; return o; };
+const clean = st => { const o = {}; for (const k of KEYS) o[k] = st?.[k] ?? DEF[k]; o.z = Math.max(0, Math.min(400, +o.z || 0)); o.ow = Math.max(0, Math.min(12, +o.ow || 0)); o.ow2 = Math.max(0, Math.min(6, +o.ow2 || 0)); o.n1 = o.n1 ? 1 : 0; o.n2 = o.n2 ? 1 : 0; o.b = o.b ? 1 : 0; o.v = o.v ? 1 : 0; o.lh = Math.max(60, Math.min(300, Math.round(+o.lh || 125))); o.ls = Math.max(-300, Math.min(800, Math.round(+o.ls || 0))); o.al = [0, 1, 2].includes(+o.al) ? +o.al : 0; o.a = Math.max(5, Math.min(100, Math.round(+o.a || 100))); o.z = Math.round(o.z * 10) / 10; return o; };
 const set = () => api().settings;
 const saveSettings = () => api().saveSettings?.();
 const def = () => clean({ ...DEF, ...(set().typeDef || {}) });
@@ -58,6 +58,7 @@ function applyCss(o, st, pageW){
   o.style.letterSpacing = st.ls ? (st.ls / 1000) + 'em' : '';
   o.style.textAlign = ['center', 'start', 'end'][st.al || 0];
   o.style.justifyContent = ['center', 'flex-start', 'flex-end'][st.al || 0];
+  o.style.setProperty('--ta', st.a < 100 ? String(st.a / 100) : '1');   // 글자(와 효과 그림)만 흐리게, 칸 배경은 그대로
   if (st.z) o.style.fontSize = (st.z * pageW / 1000).toFixed(2) + 'px';
   const k = 2 * pageW / 1000;
   const ow = st.n1 ? 0 : st.ow, ow2 = st.n2 ? 0 : st.ow2;
@@ -93,7 +94,8 @@ async function newGroup(f){
 }
 
 const css = `
-.tp-txt{display:grid}.tp-txt>span{grid-area:1/1}
+.tp-txt{display:grid;opacity:var(--ta,1)}.sv-ov>.sv-efw{opacity:var(--ta,1)}
+.tp-op input[type=range]{width:64px;vertical-align:middle}.tp-txt>span{grid-area:1/1}
 .tp-pop{position:fixed;z-index:1000;width:340px;max-height:min(520px,80vh);display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.28);font-size:13.5px;overflow:hidden}
 .tp-pop .tp-q{flex:none;margin:10px 10px 6px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:0 10px;font:inherit}
 .tp-pop .tp-tabs{display:flex;gap:4px;padding:0 10px 8px;overflow-x:auto;flex:none;border-bottom:1px solid var(--line)}
@@ -265,6 +267,7 @@ function bar(host, ctx){
       <label title="${esc(L('글자색', 'Text color'))}">${esc(L('글자', 'Text'))} <input type="color" data-tp="c" value="${s.c}"></label>
       <label class="tp-onoff${s.n1 ? ' off' : ''}" title="${esc(L('외곽선 켜기·끄기, 색과 두께 (슬라이더 위에서 휠로 조절, Shift 크게)', 'Outline on/off, color and width (wheel over the slider, Shift for bigger steps)'))}"><input type="checkbox" data-tp="x1" ${s.n1 ? '' : 'checked'}>${esc(L('외곽선', 'Outline'))} <input type="color" data-tp="o" value="${s.o}"><input type="range" data-tp="ow" min="0" max="12" step="0.5" value="${s.ow}"><em class="tp-rv">${s.ow}</em></label>
       <label class="tp-onoff${s.n2 ? ' off' : ''}" title="${esc(L('바깥 테두리 켜기·끄기: 외곽선 밖에 한 겹 더 두르는 얇은 선 (슬라이더 위에서 휠로 조절)', 'Outer border on/off: a thin line around the outline (wheel over the slider)'))}"><input type="checkbox" data-tp="x2" ${s.n2 ? '' : 'checked'}>${esc(L('바깥', 'Outer'))} <input type="color" data-tp="o2" value="${s.o2}"><input type="range" data-tp="ow2" min="0" max="6" step="0.5" value="${s.ow2}" style="width:50px"><em class="tp-rv">${s.ow2}</em></label>
+      <label class="tp-op" title="${esc(L('글자 불투명도 (슬라이더 위에서 휠로 조절, Shift 크게). 칸 배경은 그대로', 'Text opacity (wheel over the slider, Shift for bigger steps)'))}">${esc(L('불투명', 'Opacity'))} <input type="range" data-tp="a" min="5" max="100" step="5" value="${s.a}"><em class="tp-rv">${s.a}</em>%</label>
       <button class="tp-t" data-tp="inv" title="${esc(L('반전: 글자색과 테두리색을 맞바꿉니다 (검은 글자+흰 테두리 ↔ 흰 글자+검은 테두리)', 'Invert: swap text and outline colors'))}">${esc(L('반전', 'Invert'))}</button>
       <button class="tp-t" data-tp="hollow" title="${esc(L('흰 속: 안이 흰색이고 검은 테두리로 두른 글자', 'Hollow: white inside with a dark outline'))}">${esc(L('흰 속', 'Hollow'))}</button>
       <button class="tp-add" data-tp="def" title="${esc(L('설정 창에서 정한 기본 글자 설정으로 (Alt+0)', 'Back to the default style from Settings (Alt+0)'))}">${esc(L('기본값으로', 'Default'))}</button>
@@ -309,7 +312,7 @@ function bar(host, ctx){
     const inp = e.target.closest('input[type=number][data-tp], input[type=range][data-tp]'); if (!inp) return;
     e.preventDefault();
     if (inp.type === 'range') {                                // 외곽선·바깥 두께: 휠 한 칸에 0.5 (Shift 2)
-      const st = +inp.step || 0.5, d = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 2 : st);
+      const st = +inp.step || 0.5, d = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? Math.max(2, st * 4) : st);
       inp.value = Math.max(+inp.min, Math.min(+inp.max, Math.round(((+inp.value || 0) + d) / st) * st));
       const rv = inp.nextElementSibling; if (rv?.classList.contains('tp-rv')) rv.textContent = inp.value;
       const k = inp.dataset.tp; clearTimeout(inp._t);

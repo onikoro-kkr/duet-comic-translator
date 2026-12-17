@@ -415,7 +415,7 @@ function bumpSize(d){
 function boxOps(o, ref){
   const px = v => parseFloat(v) || 0, hr = ref || o.getBoundingClientRect();
   const r = o.getBoundingClientRect(), co = getComputedStyle(o);
-  const g = { x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: px(co.borderTopLeftRadius), v: co.writingMode.startsWith('vertical'), glyphs: [] };
+  const g = { x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: px(co.borderTopLeftRadius), v: co.writingMode.startsWith('vertical'), glyphs: [], alpha: parseFloat(co.getPropertyValue('--ta')) || 1 };
   const t1 = o.querySelector('.t1') || o, t2 = o.querySelector('.t2'), c1 = getComputedStyle(t1), c2 = t2 && getComputedStyle(t2);
   g.font = `${c1.fontStyle} ${c1.fontWeight} ${c1.fontSize} ${c1.fontFamily}`;
   g.fill = c1.color;
@@ -444,7 +444,7 @@ function textOps(host){
     const wr = o.querySelector(':scope > .sv-efw'), c = wr?.querySelector('canvas.sv-efc');
     if (wr && c && wr._geo) {                     // 글자 효과(뒤틀기·지우기·잔상…)를 입힌 칸: 그 그림을 그대로 얹는다
       const r = o.getBoundingClientRect(), co = getComputedStyle(o), G = wr._geo;
-      groups.push({ x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: parseFloat(co.borderTopLeftRadius) || 0, glyphs: [], s1: [0], s2: null,
+      groups.push({ x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height, bg: co.backgroundColor, rad: parseFloat(co.borderTopLeftRadius) || 0, glyphs: [], s1: [0], s2: null, alpha: parseFloat(co.getPropertyValue('--ta')) || 1,
         img: { c, x: r.left - hr.left - G.M, y: r.top - hr.top - G.M, w: G.W + 2 * G.M, h: G.H + 2 * G.M, org: G.org, tt: G.tt, rot: G.rot } });
       continue;
     }
@@ -456,6 +456,7 @@ function paintText(x, groups){
   for (const g of groups) {
     x.save();                                   // 글자는 칸 밖으로 나가도 자르지 않는다 (칸은 뷰어에서 글자에 맞춰 넓혀 둔다)
     if (g.bg && !/rgba\(0, 0, 0, 0\)|transparent/.test(g.bg)) { x.fillStyle = g.bg; x.beginPath(); x.roundRect ? x.roundRect(g.x, g.y, g.w, g.h, g.rad) : x.rect(g.x, g.y, g.w, g.h); x.fill(); }
+    x.globalAlpha = g.alpha ?? 1;               // 글자 불투명도
     if (g.img) {                                // 효과 그림: 중심점 기준으로 돌려서
       const m = g.img; x.translate(m.x + m.org[0] + m.tt[0], m.y + m.org[1] + m.tt[1]); x.rotate(m.rot * Math.PI / 180);
       x.drawImage(m.c, -m.org[0], -m.org[1], m.w, m.h); x.restore(); continue;

@@ -333,6 +333,59 @@ ipcMain.handle('lib-rename-files', async (_e, pairs) => {
 });
 // PDF 안의 그림 꺼내기 (쪽을 다시 그리지 않고 들어 있는 그림 그대로)
 ipcMain.handle('pdf-images', async (_e, data) => { try { return await require('./pdfimg').extract(Buffer.from(data)); } catch { return null; } });
+// ---- 서재 휴지통: 저장 폴더 안 .duet-trash/<항목>/ 에 옮겨 두었다가 되살리거나 완전히 지운다 ----
+const TRASH = '.duet-trash';
+const inside = (base, p) => { const r = path.relative(path.resolve(base), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+async function moveAny(from, to){
+  try { await fs.rename(from, to); }
+  catch { await fs.cp(from, to, { recursive: true }); await fs.rm(from, { recursive: true, force: true }); }
+}
+const freeName = p => { if (!fss.existsSync(p)) return p; const ext = path.extname(p), b = p.slice(0, p.length - ext.length); let k = 2; while (fss.existsSync(`${b} (${k})${ext}`)) k++; return `${b} (${k})${ext}`; };
+// paths: 서재 안의 파일·폴더만. meta: 되살릴 때 쓰는 정보(종류·제목·지운 쪽의 말풍선 등)
+ipcMain.handle('lib-trash-put', async (_e, base, meta, paths) => {
+  if (!base) throw new Error('no library');
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), dir = path.join(base, TRASH, id);
+  await fs.mkdir(dir, { recursive: true });
+  const moved = [];
+  for (const [k, from] of (paths || []).entries()) {
+    if (!from || !inside(base, from) || inside(path.join(base, TRASH), from) || !fss.existsSync(from)) continue;
+    const name = k + '_' + path.basename(from);
+    await moveAny(from, path.join(dir, name)); moved.push({ from, name });
+  }
+  await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify({ ...meta, id, deletedAt: Date.now(), moved }));
+  return id;
+});
+ipcMain.handle('lib-trash-list', async (_e, base) => {
+  const root = path.join(base || '', TRASH); if (!base || !fss.existsSync(root)) return [];
+  const out = [];
+  for (const id of await fs.readdir(root)) {
+    try {
+      const m = JSON.parse(await fs.readFile(path.join(root, id, 'meta.json'), 'utf8'));
+      m.files = m.moved.map(x => path.join(root, id, x.name)); out.push(m);
+    } catch {}
+  }
+  return out.sort((a, b) => b.deletedAt - a.deletedAt);
+});
+// 되살리기: 원래 자리로 (같은 이름이 있으면 " (2)"). 쪽(pages)은 화 폴더로 돌려놓고 새 경로를 돌려준다
+ipcMain.handle('lib-trash-restore', async (_e, base, id, intoDir) => {
+  const dir = path.join(base, TRASH, path.basename(String(id)));
+  const m = JSON.parse(await fs.readFile(path.join(dir, 'meta.json'), 'utf8')), back = [];
+  for (const x of m.moved) {
+    let to = intoDir ? path.join(intoDir, 'r' + Date.now().toString(36) + '_' + path.basename(x.from)) : x.from;
+    if (!inside(base, to)) to = path.join(base, path.basename(x.from));
+    to = freeName(to); await fs.mkdir(path.dirname(to), { recursive: true });
+    await moveAny(path.join(dir, x.name), to); back.push(to);
+  }
+  await fs.rm(dir, { recursive: true, force: true });
+  return { meta: m, paths: back };
+});
+// 완전히 지우기 (Shift+Delete처럼 Windows 휴지통을 거치지 않는다). id가 없으면 휴지통 비우기
+ipcMain.handle('lib-trash-purge', async (_e, base, id) => {
+  if (!base) return false;
+  const root = path.join(base, TRASH);
+  await fs.rm(id ? path.join(root, path.basename(String(id))) : root, { recursive: true, force: true });
+  return true;
+});
 ipcMain.handle('lib-trash', async (_e, p) => { if (fss.existsSync(p)) await shell.trashItem(p); return true; });
 ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));
 

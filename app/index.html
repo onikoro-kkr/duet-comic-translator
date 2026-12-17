@@ -1914,6 +1914,7 @@ async function renameEntry(e){
   else { const pr = await Lib.read(e); pr.title = name; await Lib.write(pr, e.path); await refreshLib(); }
 }
 async function deleteEntry(e){
+  if (Native && settings.libraryDir && window.DuetOCR?.Lib?.trashEps) return window.DuetOCR.Lib.trashEps([e.id]);   // 서재 휴지통으로 (되살리기·완전 삭제는 서재 › 휴지통)
   const ok = await confirmBox(T('번역 기록 삭제'), `“${esc(e.title)}${T('”을(를) 삭제할까요?')}<br>${Native ? T('파일은 휴지통으로 이동하므로 필요하면 복원할 수 있습니다.') : T('브라우저 저장소에서 지워지며 되돌릴 수 없습니다.')}`, T('삭제'), true);
   if (!ok) return;
   if (S.proj?.id === e.id) { if (S.running) stopTranslate(); S.proj = null; S.libPath = null; S.dirty = false; renderApp(); updateTitle(); }
@@ -3584,6 +3585,17 @@ function syncZoomPop(force){
   m.querySelectorAll('[data-zv]').forEach(b => b.classList.toggle('on', +b.dataset.zv === z));
   m.querySelector('[data-z="-"]').disabled = z <= ZOOM_MIN; m.querySelector('[data-z="+"]').disabled = z >= ZOOM_MAX;
 }
+// 모든 슬라이더: 마우스를 올리고 휠을 굴리면 조절 (AI 지우개·펜 굵기, 불투명도, 글자 효과 등). Shift는 5배
+window.addEventListener('wheel', e => {
+  const r = e.target?.closest?.('input[type=range]'); if (!r || r.disabled || e.defaultPrevented || e.ctrlKey) return;
+  e.preventDefault();
+  const min = +r.min || 0, max = r.max === '' ? 100 : +r.max, st = r.step === 'any' ? 0 : (+r.step || 1);
+  const one = Math.max(st || 0, (max - min) / 60) * (e.shiftKey ? 5 : 1), q = v => st ? Math.round((v - min) / st) * st + min : v;
+  const v = Math.max(min, Math.min(max, q(+r.value + (e.deltaY < 0 || e.deltaX < 0 ? one : -one))));
+  if (v === +r.value) return;
+  r.value = v; r.dispatchEvent(new Event('input', { bubbles: true }));
+  clearTimeout(r._wt); r._wt = setTimeout(() => r.dispatchEvent(new Event('change', { bubbles: true })), 250);
+}, { passive:false });
 // Ctrl + 마우스 휠(터치패드 핀치 포함): 10%씩. 작은 휠 움직임은 모아서 한 칸으로
 let zoomWheelAcc = 0;
 window.addEventListener('wheel', e => {
