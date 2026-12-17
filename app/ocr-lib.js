@@ -79,11 +79,11 @@ function renderHome(el){
   const anyDrag = others.length || shorts.length;
   if (shorts.length || anyDrag) {
     const s = sumOf(shorts), nd = shorts.filter(isDone).length;
-    h += `<div class="recent-h lb-drop-h" data-drop="short"><span>${L('단편 만화', 'One-shots')}</span><span style="font-weight:500">${L(`${shorts.length}편 · 완료 ${nd}편 · 전체 ${pctOf(s.total, s.c[0])}%`, `${shorts.length} · ${nd} done · ${pctOf(s.total, s.c[0])}%`)}</span></div>
+    h += `<div class="recent-h lb-drop-h" data-drop="short" data-sec="short"><span>${L('단편 만화', 'One-shots')}</span><span style="font-weight:500">${L(`${shorts.length}편 · 완료 ${nd}편 · 전체 ${pctOf(s.total, s.c[0])}%`, `${shorts.length} · ${nd} done · ${pctOf(s.total, s.c[0])}%`)}</span></div>
       <div class="lb-rows" data-drop="short">${shorts.length ? shorts.map(rowHTML).join('') : `<div class="lb-empty lb-sm-empty">${L('여기로 끌어다 놓으면 단편 만화가 됩니다', 'Drop here to make it a one-shot')}</div>`}</div>`;
   }
   if (anyDrag) {
-    h += `<div class="recent-h lb-drop-h" data-drop="none"><span>${L('분류 안 된 만화', 'Unsorted')}</span><span style="font-weight:500">${others.length}${L('개', '')} · ${L('작품 카드나 화 폴더 위로 끌어다 놓아 넣으세요', 'drag onto a series card or episode folder')}</span></div>
+    h += `<div class="recent-h lb-drop-h" data-drop="none" data-sec="none"><span>${L('분류 안 된 만화', 'Unsorted')}</span><span style="font-weight:500">${others.length}${L('개', '')} · ${L('작품 카드나 화 폴더 위로 끌어다 놓아 넣으세요', 'drag onto a series card or episode folder')}</span></div>
       <div class="lb-rows" data-drop="none">${others.length ? others.slice(0, 30).map(rowHTML).join('') : `<div class="lb-empty lb-sm-empty">${L('비어 있습니다', 'Empty')}</div>`}</div>`;
   }
   el.innerHTML = h;
@@ -94,7 +94,7 @@ function renderSeries(el, name, eps){
   const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
   el.innerHTML = `<div class="lb-head">
       <button class="btn ghost lb-sm" data-lb="back">← ${L('서재', 'Library')}</button>
-      <span class="lb-crumb">📁 <b>${esc(name)}</b></span>
+      <span class="lb-crumb"><button class="lb-cb" data-lb="crumb" data-to="home">${L('서재', 'Library')}</button> <span class="lb-dim">›</span> 📁 <b>${esc(name)}</b></span>
       <button class="btn ghost lb-sm" data-lb="renameSeries" title="${esc(L('작품 이름 바꾸기', 'Rename series'))}">✎</button>
       ${eps.length ? '' : `<button class="btn ghost lb-sm" data-lb="dropSeries" title="${esc(L('빈 작품 지우기', 'Remove the empty series'))}">🗑</button>`}
       <span style="flex:1"></span>
@@ -119,7 +119,7 @@ async function renderEp(el, e){
   const pe = pctOf(e.total, left(e));
   el.innerHTML = `<div class="lb-head">
       <button class="btn ghost lb-sm" data-lb="upEp">← ${esc(e.series || L('서재', 'Library'))}</button>
-      <span class="lb-crumb"><span class="lb-dim">${L('서재', 'Library')} › ${esc(e.series || (e.oneshot ? L('단편', 'One-shots') : L('분류 안 됨', 'Unsorted')))} ›</span> 📁 <b>${esc(e.ep || e.title)}</b></span>
+      <span class="lb-crumb"><button class="lb-cb" data-lb="crumb" data-to="home">${L('서재', 'Library')}</button> <span class="lb-dim">›</span> ${e.series ? `<button class="lb-cb" data-lb="crumb" data-to="series" data-s="${esc(e.series)}">${esc(e.series)}</button>` : e.oneshot ? `<button class="lb-cb" data-lb="crumb" data-to="short">${L('단편', 'One-shots')}</button>` : `<button class="lb-cb" data-lb="crumb" data-to="none">${L('분류 안 됨', 'Unsorted')}</button>`} <span class="lb-dim">›</span> 📁 <b>${esc(e.ep || e.title)}</b></span>
       <span style="flex:1"></span>
 
       <button class="btn line lb-sm" data-lb="addPages" title="${esc(L('이 화 뒤에 쪽(그림)을 이어 붙입니다', 'Append pages to this episode'))}">＋ ${L('쪽 추가', 'Add pages')}</button>
@@ -493,7 +493,7 @@ async function purgeTrash(item){
 async function renderTrash(el){
   const A = api(), N = A.Native;
   el.innerHTML = `<div class="lb-head"><button class="btn ghost lb-sm" data-lb="trashBack">← ${L('서재', 'Library')}</button>
-      <span class="lb-crumb"><span class="lb-dim">${L('서재', 'Library')} ›</span> 🗑 <b>${L('휴지통', 'Trash')}</b></span><span style="flex:1"></span>
+      <span class="lb-crumb"><button class="lb-cb" data-lb="crumb" data-to="home">${L('서재', 'Library')}</button> <span class="lb-dim">›</span> 🗑 <b>${L('휴지통', 'Trash')}</b></span><span style="flex:1"></span>
       <button class="btn line lb-sm danger" data-lb="trashEmpty">${L('휴지통 비우기', 'Empty trash')}</button></div>
     <p class="lb-dim" style="margin:0 0 10px;font-size:12.5px">${L('되살리면 원래 자리로 돌아갑니다(뺀 쪽은 원래 번호 자리로). ‘완전히 삭제’는 Windows 휴지통을 거치지 않고 바로 지웁니다.', 'Restore puts things back where they were. “Delete permanently” skips the Windows Recycle Bin.')}</p>
     <div class="lb-rows" id="lbTrash"><div class="lb-empty">${L('읽는 중…', 'Loading…')}</div></div>`;
@@ -595,6 +595,7 @@ function bind(el){
       if (!pgs.length) return api().toast(L('모든 쪽을 이미 읽었습니다. 다시 읽을 쪽을 골라(Ctrl+클릭·끌어서 고르기) 누르세요.', 'Every page is read. Select pages to recognize again.'), 'ok', 6000);
       sel?.clear(); return NS._ocrPages(id, pgs);
     }
+    if (k === 'crumb') return go(b.dataset.to, b.dataset.s);
     if (k === 'trash') { inTrash = true; cur = curEp = null; return renderHome(el); }
     if (k === 'trashBack') { inTrash = false; return renderHome(el); }
     if (k === 'trashEmpty') { if (await purgeTrash(null)) renderHome(el); return; }
@@ -1067,6 +1068,7 @@ const css = `
 .lb-bar span{height:100%}
 .lb-head{display:flex;align-items:center;gap:8px;margin:34px 0 10px}
 .lb-crumb{font-size:15px}
+.lb-cb{background:none;border:0;padding:2px 4px;border-radius:6px;color:var(--ink2);font:inherit;cursor:pointer}.lb-cb:hover{background:var(--accent-soft);color:var(--accent);text-decoration:underline}
 .lb-sum{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:10px;font-size:13px}
 .lb-sum .lb-bar{height:8px}
 .lb-rows{display:flex;flex-direction:column;gap:8px}
@@ -1147,8 +1149,22 @@ async function dropFiles(files, target){
   if (cur) return importNew(cur, files, { direct: { where: 'series', ser: cur } });
   return importNew(null, files);
 }
+// 경로(서재 › 작품 › 화) 누르기: 그 자리로
+function go(to, s){
+  inTrash = to === 'trash'; curEp = null; cur = to === 'series' ? s : null;
+  if (!homeEl) return;
+  renderHome(homeEl);
+  if (to === 'short' || to === 'none') homeEl.querySelector(`[data-sec="${to}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  else homeEl.closest('.home')?.scrollTo?.({ top: 0 });
+}
+// 뷰어 등 서재 밖에서: 프로젝트를 닫고 서재의 그 자리로
+async function goFrom(to, s, id){
+  await api().home();
+  if (to === 'ep' && id) return showEp(id);
+  go(to, s);
+}
 function showEp(id){ const e = entry(id); if (!e) return; cur = e.series || null; curEp = id; refreshEp(); }
-NS.Lib = { dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
+NS.Lib = { go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
 // 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
 setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
 })();

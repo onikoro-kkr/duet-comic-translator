@@ -30,7 +30,8 @@ const css = `
 #scanView .sv-top{display:flex;align-items:center;gap:6px;height:54px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel);flex:none;white-space:nowrap}
 #scanView .sv-top .btn{height:32px;padding:0 10px;font-size:13px;flex:none}
 #scanView .sv-top .btn.on{background:var(--hover);color:var(--accent)}
-#scanView .sv-title{font-weight:600;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;min-width:60px;margin:0 6px}
+#scanView .sv-cb{background:none;border:0;padding:2px 4px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;white-space:nowrap}#scanView .sv-cb:hover{background:var(--accent-soft);color:var(--accent);text-decoration:underline}
+#scanView .sv-title{white-space:nowrap;font-weight:600;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;min-width:60px;margin:0 6px}
 #scanView .sv-grow{flex:1;min-width:8px}
 #scanView .sv-sep{width:1px;height:22px;background:var(--line);margin:0 4px;flex:none}
 #scanView #svPage{width:52px;height:30px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
@@ -1301,7 +1302,10 @@ function syncTop(){
   const key = [p.title, page, ps.length, all, mine, run, run ? info?.done : 0, hs.u, hs.r].join('|');
   if (key === topKey) return; topKey = key;
   $('#svUndo', el).disabled = !hs.u; $('#svRedo', el).disabled = !hs.r;
-  $('#svTitle', el).textContent = p.title;
+  // 제목 자리에 서재 경로: 서재 › 작품(단편·분류 안 됨) › 화 — 누르면 서재의 그 자리로
+  { const t = $('#svTitle', el), E = api.esc, cb = (to, label, x = '') => `<button class="sv-cb" data-crumb="${to}"${x}>${label}</button>`;
+    t.innerHTML = NS.Lib ? cb('home', L('서재', 'Library')) + ' › ' + (p.series ? cb('series', E(p.series), ` data-s="${E(p.series)}"`) + ' › ' + cb('ep', E(p.ep || p.title)) : (p.oneshot ? cb('short', L('단편', 'One-shots')) : cb('none', L('분류 안 됨', 'Unsorted'))) + ' › ' + cb('ep', E(p.title))) : E(p.title);
+    t.title = p.title; }
   const pi = $('#svPage', el); if (pi !== document.activeElement) pi.value = ps.indexOf(page) + 1; pi.max = ps.length;
   $('#svCount', el).textContent = `/ ${api.fmt(ps.length)}`;
   $('#svTrPage', el).textContent = `${L('이 쪽 API 번역', 'API-translate page')} (${api.fmt(mine)})`;
@@ -1371,6 +1375,8 @@ async function relink(){
   NS._held.set(p.id, files); closeSrc(); draw();
 }
 function onClick(e){
+  const cr = e.target.closest('[data-crumb]');
+  if (cr) { const p = proj(); finishEdit?.(true); return NS.Lib?.goFrom(cr.dataset.crumb, cr.dataset.s, p?.id); }
   const b = e.target.closest('[data-sv]'), a = b?.dataset.sv;
   if (!a) {
     if (dragged) { dragged = false; return; }          // 끌어서 옮긴 뒤의 클릭은 무시
