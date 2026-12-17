@@ -558,7 +558,7 @@ async function ocrPages(id, pgs){
   const tr = pgs.filter(pg => p.segs.some(x => !x.free && pgOf(x) === pg && (x.t || '').trim()));
   if (tr.length && !await api.confirmBox(L('다시 글자 인식', 'Recognize again'), L(`${tr.map(n => String(n).padStart(3, '0')).join(', ')}쪽에는 번역한 말풍선이 있습니다. 다시 읽으면 그 쪽의 말풍선과 번역이 새로 읽은 것으로 바뀝니다. 계속할까요?`, `Pages ${tr.join(', ')} already have translations. Recognizing again replaces their bubbles. Continue?`), L('다시 읽기', 'Recognize'), true)) return;
   const src = imageSource(pgs.map(pg => async () => new Blob([(await api.Native.readPath(sc.files[pg - 1])).data])));
-  run([], 'img', src, { mode: 'manga', title: p.title, lang: p.srcLang, tgt: p.tgtLang, rtl: !!sc.rtl, pages: pgs.map((_, i) => i + 1), ocrInto: { id, pgs } });
+  return run([], 'img', src, { mode: 'manga', title: p.title, lang: p.srcLang, tgt: p.tgtLang, rtl: !!sc.rtl, pages: pgs.map((_, i) => i + 1), ocrInto: { id, pgs } });
 }
 function replaceInto(o, r){
   const { toast, fmt } = api, p = api.state().proj;
@@ -585,6 +585,7 @@ function replaceInto(o, r){
   if (NS.Viewer?.isOpen?.()) NS.Viewer.reload(pgs[0]);
   NS.Lib?.refreshEp?.();
   toast(L(`${fmt(pgs.length)}쪽 글자 인식 · 말풍선 ${fmt(res.segs.length)}개`, `Recognized ${fmt(pgs.length)} page(s) · ${fmt(res.segs.length)} bubbles`), 'ok', 5000);
+  return true;
 }
 // 만화 서재: 있는 화 뒤에 쪽(그림) 이어 붙이기 — 그 화의 언어·읽는 순서 그대로 새 쪽만 읽어 덧붙인다
 async function appendPages(id, files){

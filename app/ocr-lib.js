@@ -128,6 +128,7 @@ async function renderEp(el, e){
       <button class="btn line lb-sm" data-lb="ocr" title="${esc(L('고른 쪽(없으면 아직 읽지 않은 쪽 전부)의 글자를 인식합니다', 'Recognize text on the selected pages (or every page not read yet)'))}">🔍 ${L('글자 인식', 'Recognize')}</button>
       <button class="btn line lb-sm" data-lb="copySrc" title="${esc(L('이 화의 원문을 [쪽-번호] 를 붙여 한꺼번에 복사합니다 (고른 쪽이 있으면 그 쪽만)', 'Copy all source text with [page-number] tags'))}">📋 ${L('원문 복사', 'Copy source')}</button>
       <button class="btn line lb-sm" data-lb="pasteTr" title="${esc(L('[쪽-번호] 가 붙은 번역을 붙여 넣으면 같은 번호의 말풍선에 들어갑니다', 'Paste translations tagged [page-number] into the matching bubbles'))}">📥 ${L('번역 붙여넣기', 'Paste translation')}</button>
+      <button class="btn line lb-sm" data-lb="aiTr" title="${esc(L('고른 쪽(없으면 전체)을 글자 인식이 안 됐으면 먼저 읽고, AI로 번역합니다', 'Recognize (if needed) and AI-translate the selected pages, or all'))}">✨ ${L('인식+AI 번역', 'Recognize + AI translate')}</button>
       <span class="lb-dim lb-hint">${L('Ctrl+클릭이나 빈 곳에서 끌어서 쪽을 고르면 고른 쪽만 · 그다음 각 쪽을 열어 다듬기', 'Select pages (Ctrl+click or drag a box) to limit to them')}</span></div>
     <div class="lb-sum"><span>${e.pages || 0}${L('쪽', ' pages')}${e.todo ? ` · <b style="color:var(--amber)">${L(`인식 전 ${e.todo}쪽`, `${e.todo} not read`)}</b>` : ''} · ${e.total}${L('개 말풍선', ' bubbles')} · ${L('번역', 'Translated')} <b>${pe}%</b>${isDone(e) ? ` · <b style="color:var(--teal)">✓ ${L('완료', 'Done')}</b>` : ''}</span>${bar(e.counts, e.total)}</div>
     <div class="lb-pgv" id="lbPgv" data-id="${esc(e.id)}"><div class="lb-empty">${L('쪽 그림을 읽는 중…', 'Loading pages…')}</div></div>`;
@@ -160,6 +161,7 @@ function pageGrid(el, e, n){
       const grp = sel.keys().map(k => +k - 1), m = grp.length, at0 = { getBoundingClientRect: () => ({ right: ev.clientX + 1, bottom: ev.clientY, left: ev.clientX, top: ev.clientY }) };
       return popMenu(at0, [
         [L(`고른 ${m}쪽 글자 인식`, `Recognize ${m} pages`), () => { sel.clear(); NS._ocrPages(e.id, grp.map(k => k + 1)); }],
+        [L(`고른 ${m}쪽 인식+AI 번역`, `Recognize + AI-translate ${m} pages`), () => aiTranslate(e.id)],
         [L(`고른 ${m}쪽 맨 앞으로`, `Move ${m} pages to the front`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, 0)); }],
         [L(`고른 ${m}쪽 맨 뒤로`, `Move ${m} pages to the end`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, n)); }],
         [L('고르기 풀기', 'Clear selection'), () => sel.clear()],
@@ -170,6 +172,7 @@ function pageGrid(el, e, n){
     const move = to => { const o = order.slice(); o.splice(i, 1); o.splice(Math.max(0, Math.min(n - 1, to)), 0, i); return rewritePages(e.id, o); };
     const items = [
       [L('이 쪽 글자 인식', 'Recognize this page'), () => NS._ocrPages(e.id, [i + 1])],
+      [L('이 쪽 인식+AI 번역', 'Recognize + AI-translate this page'), () => { sel?.clear(); sel?.set.add(String(i + 1)); aiTranslate(e.id); }],
       [L('이름(번호) 바꾸기…', 'Rename / renumber…'), () => renamePage(e, i, n)],
       ...(i > 0 ? [[L('맨 앞으로', 'Move to first'), () => move(0)], [L('한 칸 앞으로', 'Move earlier'), () => move(i - 1)]] : []),
       ...(i < n - 1 ? [[L('한 칸 뒤로', 'Move later'), () => move(i + 1)], [L('맨 뒤로', 'Move to last'), () => move(n - 1)]] : []),
@@ -261,6 +264,21 @@ async function rewritePages(id, o){
 let homeEl = null;
 const refreshEp = () => { if (homeEl && document.body.contains(homeEl)) renderHome(homeEl); };
 const redrawEp = () => { if (homeEl && document.body.contains(homeEl)) renderHome(homeEl); else api().refreshLib?.(); };
+// 고른 쪽(없으면 전체): 읽지 않은 쪽은 먼저 글자 인식 → 그 쪽들의 아직 번역 안 된 말풍선을 AI 번역 (뷰어에서 진행을 본다)
+async function aiTranslate(id){
+  const A = api(); let p = await A.readEntry(id); if (!p?.scan) return;
+  const n = p.scan.files?.length || 0, pgs = sel?.size() ? sel.keys().map(Number) : [...Array(n).keys()].map(k => k + 1);
+  sel?.clear();
+  const undone = pgs.filter(pg => p.scan.done && p.scan.done[pg - 1] === false);
+  if (undone.length && !await NS._ocrPages(id, undone)) return;
+  if (A.state().proj?.id !== id) await A.openLib(id);
+  p = A.state().proj; if (p?.id !== id) return;
+  const want = new Set(pgs), L0 = p.scan.L;
+  const idx = p.segs.map((x, i) => (x.ln && want.has(L0[x.ln[0]]?.[0]) && !x.st && (x.s || '').trim() ? i : -1)).filter(i => i >= 0);
+  NS.Viewer?.isOpen?.() ? NS.Viewer.reload(pgs[0]) : (NS.Viewer?.show(), NS.Viewer?.reload?.(pgs[0]));
+  if (!idx.length) return A.toast(L('번역할 말풍선이 없습니다 (이미 번역됐거나 글자를 찾지 못했습니다).', 'Nothing to translate on those pages.'), 'ok', 6000);
+  A.translate(idx);
+}
 // ---------- 원문 한꺼번에 복사 · 번역 한꺼번에 붙여넣기 ----------
 // [001-01] 원문   ← 쪽-말풍선 번호. 번역을 같은 번호로 붙여 넣으면 그 말풍선에 들어간다
 const tag = (pg, k) => `[${String(pg).padStart(3, '0')}-${String(k).padStart(2, '0')}]`;
@@ -476,6 +494,7 @@ function bind(el){
       if (!pgs.length) return api().toast(L('모든 쪽을 이미 읽었습니다. 다시 읽을 쪽을 골라(Ctrl+클릭·끌어서 고르기) 누르세요.', 'Every page is read. Select pages to recognize again.'), 'ok', 6000);
       sel?.clear(); return NS._ocrPages(id, pgs);
     }
+    if (k === 'aiTr') return aiTranslate(id);
     if (k === 'copySrc') return copySource(id);
     if (k === 'pasteTr') return pasteTranslation(id);
     if (k === 'openPg') { await openEp(id); if (api().state().proj?.id === id) NS.Viewer?.reload?.(+b.dataset.pg); return; }
