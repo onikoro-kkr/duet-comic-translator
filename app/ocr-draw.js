@@ -16,7 +16,9 @@ const L = (ko, en) => (NS._api()?.UI_LANG || 'ko') === 'ko' ? ko : en;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const uid = () => Math.random().toString(36).slice(2, 9);
-const clone = o => JSON.parse(JSON.stringify(o));
+// 되돌리기용 복사: 객체·배열만 새로 만들고 글자열(AI 지우개 조각 그림 data:URL 등)은 그대로 함께 쓴다
+// (JSON으로 복사하면 지울 때마다 그 쪽의 조각 그림을 통째로 두 벌씩 새로 만들어, 많이 지울수록 메모리가 제곱으로 불어났다)
+const clone = o => Array.isArray(o) ? o.map(clone) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, clone(v)])) : o;
 
 // ---------- 펜 설정 (앱 설정에 남는다) ----------
 const PEN_DEF = { c: '#111111', w: 40, o: 1, ew: 120, hw: 160, recent: ['#111111', '#ffffff', '#e53935', '#1e88e5'] };

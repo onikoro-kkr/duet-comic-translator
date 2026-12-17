@@ -161,8 +161,12 @@ async function setFinPages(id, pgs, on){
   const A = api(), p = await A.readEntry(id); if (!p?.scan?.files) return;
   const n = p.scan.files.length, fin = Array.from({ length: n }, (_, k) => !!p.scan.fin?.[k]);
   for (const pg of pgs) if (pg >= 1 && pg <= n) fin[pg - 1] = !!on;
-  const isOpen = A.state().proj?.id === id && A.state().proj.scan;
-  if (isOpen) { A.state().proj.scan.fin = fin; A.touch(); }        // 열려 있는 화: 그 값만 바꾸고 저장 (전체를 다시 읽고 그리지 않는다)
+  const pr = A.state().proj, isOpen = pr?.id === id && pr.scan;
+  if (isOpen) {                                                    // 열려 있는 화: 그 값만 바꾼다 — 되돌리기(Ctrl+Z)로 끝냄 표시를 되돌린다
+    const old = pr.scan.fin ? pr.scan.fin.slice() : undefined;
+    const put = v => { if (pr.scan) pr.scan.fin = v; NS.Viewer?.syncFin?.(); };
+    A.commit(on ? L('끝냄 표시', 'Mark finished') : L('끝냄 풀기', 'Unmark finished'), tx => tx.fn(() => put(fin), () => put(old)));
+  }
   else await A.updateEntry(id, { scan: { ...p.scan, fin } });
   A.toast(on ? L(`${pgs.length}쪽을 ✔ 끝냄으로 표시했습니다.`, `Marked ${pgs.length} page(s) finished.`) : L(`${pgs.length}쪽의 끝냄 표시를 풀었습니다.`, `Unmarked ${pgs.length} page(s).`), 'ok');
   if (!NS.Viewer?.isOpen?.()) redrawEp(); NS.Viewer?.syncFin?.();

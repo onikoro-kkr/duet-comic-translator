@@ -1412,7 +1412,7 @@ function onClick(e){
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'ocrPg') return NS._ocrPages?.(proj().id, [page]);
-  if (a === 'finPg') { const pg = page; return NS.Lib?.setFinPages?.(proj().id, [pg], !scan()?.fin?.[pg - 1]).then(() => syncOcrBtn()); }
+  if (a === 'finPg') { const pg = page; b.blur(); return NS.Lib?.setFinPages?.(proj().id, [pg], !scan()?.fin?.[pg - 1]).then(() => syncOcrBtn()); }
   if (a === 'trashPg') return NS.Lib?.trashPages?.(proj().id, [page]);
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'export') return exportMenu(b);
@@ -1516,6 +1516,7 @@ function onKey(e){
     return nudge(k === 'ArrowLeft' ? -m : k === 'ArrowRight' ? m : 0, k === 'ArrowUp' ? -m : k === 'ArrowDown' ? m : 0);
   }
   if (k === 'Escape' && !field && sel >= 0 && st.overlay) { e.preventDefault(); sel = -1; el.querySelectorAll('.sv-item.on').forEach(it => it.classList.remove('on')); drawBoxes(); typeBar?.render(); return; }
+  if (!field && ctrl && k.toLowerCase() === 'a') { e.preventDefault(); return; }   // 단추에 초점이 있을 때 Ctrl+A가 화면 글자 전체를 고르지 않게
   if (field) {
     if (k === 'Escape') { e.preventDefault(); t.blur(); }
     else if (k === 'PageDown' || k === 'PageUp') { e.preventDefault(); step(k === 'PageDown' ? 1 : -1); }
