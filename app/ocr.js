@@ -387,7 +387,7 @@ async function pickNew(files = null, pre = {}){
   const defLang = TESS_LANG[api.settings.srcLang] ? api.settings.srcLang : langs[0][0];
   const opt = (list, sel) => list.map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const hasManga = !!NS.Manga;
-  const mode0 = hasManga && (pre.series || pre.oneshot ? 'manga' : prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
+  const mode0 = hasManga && (pre.series || pre.oneshot || pre.comic ? 'manga' : prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
   let started = false;
   const m = modal({
     title: L('스캔본·만화 글자 인식', 'Scan & comic text recognition'),
@@ -445,6 +445,14 @@ async function pickNew(files = null, pre = {}){
   obs.observe(document.body, { childList: true });
 }
 
+// 서재에 끌어다 놓은 그림: 설정 창 없이 지금 언어 설정(만화 모드)으로 바로 글자 인식
+function quickRun(files, pre = {}){
+  const imgs = files.slice().sort((a, b) => natural.compare(a.name, b.name));
+  const lang = TESS_LANG[api.settings.srcLang] ? api.settings.srcLang : 'ja';
+  const src = imageSource(imgs.map(f => async () => f));
+  run(imgs, 'img', src, { mode: 'manga', title: pre.title || imgs[0].name.replace(/\.[^.]+$/, ''), lang, tgt: api.settings.tgtLang, rtl: /^(ja|zh-Hant)$/.test(lang),
+    pages: imgs.map((_, i) => i + 1), series: pre.series || '', ep: pre.ep || '', epDir: pre.epDir || '', oneshot: !!pre.oneshot });
+}
 // 만화 서재: 있는 화 뒤에 쪽(그림) 이어 붙이기 — 그 화의 언어·읽는 순서 그대로 새 쪽만 읽어 덧붙인다
 async function appendPages(id, files){
   await api.openLib(id);
@@ -467,6 +475,7 @@ function mergeInto(o, files, r){
   sc.files = sc.files.concat(got.map(f => f.duetPath || api.Native?.pathForFile?.(f) || ''));
   sc.names = (sc.names || []).concat(got.map(f => f.name));
   sc.pages = [sc.pages?.[0] || 1, off + got.length];
+  if (sc.tok) sc.tok = sc.tok.concat(got.map(() => NS._tok()));
   if (held.has(p.id)) held.get(p.id).push(...got);
   api.touch();
   NS.Viewer?.reload ? NS.Viewer.reload(off + 1) : NS.Viewer?.show();   // 원본 목록이 늘었으니 다시 열고, 붙인 첫 쪽으로
@@ -526,7 +535,7 @@ async function run(files, kind, src, o){
   // AI·API 키를 묻지 않고 바로 프로젝트를 만든 뒤 뷰어를 연다. 번역은 뷰어에서 사용자가 시작한다.
   const paths = files.map(f => f.duetPath || api.Native?.pathForFile?.(f) || '');
   const scan = { v: 2, mode: o.mode, kind, name: files[0].name, vertical: !!r.vertical, rtl: manga && o.rtl, pages: [o.pages[0], o.pages[Math.max(0, r.done - 1)]], L: res.lines,
-    ...(kind === 'pdf' ? { path: paths[0] } : { files: paths, names: files.map(f => f.name) }) };
+    ...(kind === 'pdf' ? { path: paths[0] } : { files: paths, names: files.map(f => f.name), tok: paths.map(() => NS._tok()) }) };
   let p;
   try {
     api.settings.srcLang = o.lang; api.settings.tgtLang = o.tgt; api.saveSettings();
@@ -534,7 +543,8 @@ async function run(files, kind, src, o){
       proj.repairV = 1;            // 원본 앱의 ‘예전 PDF 기록 고치기’는 이 프로젝트에 해당하지 않는다
       proj.scan = scan;
       if (o.series) { proj.series = o.series; proj.ep = o.ep; proj.epDir = o.epDir; }
-      if (o.oneshot) { proj.oneshot = true; proj.epDir = o.epDir; }                // 단편 만화    // 만화 서재의 작품·화
+      if (o.oneshot) proj.oneshot = true;
+      if (o.epDir) proj.epDir = o.epDir;                // 단편 만화    // 만화 서재의 작품·화
       if (manga) proj.segs = res.segs.map(x => ({ s: x.s, t: '', a: '', st: 0, g: 1, h: false, ln: x.ln }));   // 말풍선 하나가 문장 하나
       else attachLines(proj, res);
       held.set(proj.id, files);
@@ -571,7 +581,7 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
-  _pickNew: pickNew, _appendPages: appendPages, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
+  _pickNew: pickNew, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },

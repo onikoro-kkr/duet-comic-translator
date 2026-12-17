@@ -395,7 +395,7 @@ async function draw(){
 function pageBoxes(c, pg = page){
   const sc = scan(), s = segs(), boxes = [];
   for (const i of index().get(pg) || []) { const ln = s[i].ln; if (!ln || s[i].free) continue; for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === pg) boxes.push([b[1] / 1000 * c.width, b[2] / 1000 * c.height, b[3] / 1000 * c.width, b[4] / 1000 * c.height]); } }
-  return { boxes, key: pg + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
+  return { boxes, key: (sc.tok?.[pg - 1] ?? pg) + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
 }
 // 지운 그림 디스크 보관: 작품·쪽·글자 칸이 같으면 다시 지우지 않고 바로 읽는다
 async function diskName(key){
@@ -1506,7 +1506,7 @@ function onKey(e){
   if (k === '+' || k === '=' || k === '-') { e.preventDefault(); zoomAt(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)); }
 }
 
-NS.Viewer = { init(){ api = NS._api(); }, show, hide, reload: pg => { closeSrc(); projId = null; const ok = show(); if (ok && pg) goTo(pg); return ok; }, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
+NS.Viewer = { init(){ api = NS._api(); }, show, hide, dropSrc: id => { if (srcFor === id || projId === id) { closeSrc(); projId = null; } NS._held.delete(id); }, reload: pg => { closeSrc(); projId = null; const ok = show(); if (ok && pg) goTo(pg); return ok; }, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
 // 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
 NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();

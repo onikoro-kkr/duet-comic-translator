@@ -3426,6 +3426,7 @@ window.addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
   const f = e.dataTransfer.files[0]; if (!f) return;
   const scans = [...e.dataTransfer.files].filter(x => /\.(pdf|jpe?g|png|webp|bmp|gif|avif|zip|cbz)$/i.test(x.name));
+  if (scans.length && window.DuetOCR?.Lib && !S.proj) { window.DuetOCR.Lib.dropFiles(scans, e.target); return; }   // 서재: 놓은 작품·화 폴더로 바로
   if (scans.length && window.DuetOCR) { window.DuetOCR.open(scans); return; }
   if (Native) { const p = Native.pathForFile(f); handleFile(f, p && /\.duet$/i.test(f.name) ? { path: p, name: f.name } : null); return; }
   const item = e.dataTransfer.items?.[0];

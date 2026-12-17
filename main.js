@@ -292,6 +292,23 @@ ipcMain.handle('lib-ep-dir', async (_e, base, series, ep) => {
   await fs.mkdir(dir, { recursive: true });
   return dir;
 });
+// 서재 안에서 화 폴더 옮기기 (끌어 놓아 작품·단편·분류 안 함으로 옮길 때). 서재 폴더 밖(사용자 원본 폴더)은 건드리지 않는다
+ipcMain.handle('lib-move-dir', async (_e, from, base, series, ep) => {
+  if (!from || !base) return from;
+  const rel = path.relative(path.resolve(base), path.resolve(from));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !fss.existsSync(from)) return from;
+  const root = path.join(base, safeSeg(series));
+  let dir = path.join(root, safeSeg(ep)), k = 2;
+  if (path.resolve(dir) === path.resolve(from)) return from;
+  while (fss.existsSync(dir)) dir = path.join(root, `${safeSeg(ep)} (${k++})`);
+  await fs.mkdir(root, { recursive: true });
+  try { await fs.rename(from, dir); }
+  catch { await fs.cp(from, dir, { recursive: true }); await fs.rm(from, { recursive: true, force: true }); }
+  // 비게 된 예전 작품 폴더는 정리
+  const oldRoot = path.dirname(from);
+  if (path.resolve(oldRoot) !== path.resolve(base)) { try { if (!(await fs.readdir(oldRoot)).length) await fs.rmdir(oldRoot); } catch {} }
+  return dir;
+});
 // 화 폴더에 쪽 그림 하나 쓰기 (이름은 파일 이름만, 그림 확장자만)
 ipcMain.handle('lib-put-file', async (_e, dir, name, data) => {
   const safe = path.basename(String(name));
@@ -299,6 +316,20 @@ ipcMain.handle('lib-put-file', async (_e, dir, name, data) => {
   const p = path.join(dir, safe);
   await fs.writeFile(p, Buffer.from(data));
   return p;
+});
+// 화 폴더 안 쪽 그림 이름 바꾸기 (순서 바꾸기): 같은 폴더 안, 그림 확장자만. 임시 이름을 거쳐 두 번에 나눠 바꾼다
+ipcMain.handle('lib-rename-files', async (_e, pairs) => {
+  const ok = f => /\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(f);
+  const list = (pairs || []).filter(([a, b]) => a && b && a !== b).map(([a, b]) => [path.resolve(a), path.join(path.dirname(path.resolve(a)), path.basename(String(b)))]);
+  const from = new Set(list.map(x => x[0]));
+  for (const [a, b] of list) {
+    if (!ok(a) || !ok(b) || !fss.existsSync(a)) throw new Error('bad file: ' + path.basename(a));
+    if (fss.existsSync(b) && !from.has(b)) throw new Error(path.basename(b) + ' already exists');
+  }
+  const tag = '.duet-tmp-' + Date.now().toString(36), tmp = [];
+  for (const [a, b] of list) { const t = a + tag; await fs.rename(a, t); tmp.push([t, b]); }
+  for (const [t, b] of tmp) await fs.rename(t, b);
+  return list.map(x => x[1]);
 });
 ipcMain.handle('lib-trash', async (_e, p) => { if (fss.existsSync(p)) await shell.trashItem(p); return true; });
 ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));
