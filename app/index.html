@@ -100,6 +100,8 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .home .drop{cursor:pointer;text-align:center}
 .drop-ic{width:52px;height:52px;margin:0 auto 12px;border-radius:14px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
 .drop-ic svg.i{width:24px;height:24px}
+/* 서재에서 작품·화 폴더에 들어가면 첫 화면 안내·파일 놓기 칸은 숨긴다 (언어 선택만 위에 남김) */
+.home.lb-in{padding-top:18px}.home.lb-in .mark,.home.lb-in h1,.home.lb-in .lead,.home.lb-in .drop{display:none}.home.lb-in .home-opts{margin:0 0 14px;justify-content:flex-end}
 .home-opts{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap;color:var(--ink3);font-size:13px}
 .home-opts select{height:32px;border:1px solid var(--line2);border-radius:8px;background:var(--card);padding:0 8px;color:var(--ink)}
 .home-opts .chipbtn{display:inline-flex;align-items:center;gap:6px}

@@ -56,6 +56,7 @@ function renderHome(el){
   el.classList.add('lb');
   const { series, list, others, shorts } = groups();
   if (cur && !series.has(cur)) cur = null;
+  el.closest('.home')?.classList.toggle('lb-in', !!cur);
   if (cur) {
     const eps = series.get(cur), e = curEp && eps.find(x => x.id === curEp);
     if (e) return renderEp(el, e); curEp = null;
