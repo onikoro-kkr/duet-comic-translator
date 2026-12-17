@@ -322,8 +322,22 @@ ipcMain.handle('lib-put-file', async (_e, dir, name, data) => {
   const safe = path.basename(String(name));
   if (!/\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(safe) || !dir) throw new Error('bad name');
   const p = path.join(dir, safe);
+  await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(p, Buffer.from(data));
   return p;
+});
+// AI 지우개로 지운 곳(쪽마다 한 장): 바뀔 때마다 새 이름으로 저장하므로, 지금 쓰는 것보다 옛 판은 정리한다 (서재 안, 그 폴더의 ‘지운 그림’만)
+ipcMain.handle('heal-clean', async (_e, base, dir, keep) => {
+  if (!base || !dir || !Array.isArray(keep)) return 0;
+  const d = path.resolve(dir, '지운 그림'), b = path.resolve(base);
+  if (!d.toLowerCase().startsWith(b.toLowerCase() + path.sep)) return 0;
+  const cur = new Map(keep.map(([t, n]) => [String(t), String(n || '')]));   // 쪽 열쇠 → 지금 쓰는 파일 ('' = 없음)
+  let n = 0;
+  for (const f of await fs.readdir(d).catch(() => [])) {
+    const k = f.replace(/-[^-]+$/, '');
+    if (/\.png$/i.test(f) && cur.has(k) && cur.get(k) !== f) { await fs.rm(path.join(d, f), { force: true }).catch(() => {}); n++; }   // 휴지통에 간 쪽의 것은 남긴다
+  }
+  return n;
 });
 // 화 폴더 안 쪽 그림 이름 바꾸기 (순서 바꾸기): 같은 폴더 안, 그림 확장자만. 임시 이름을 거쳐 두 번에 나눠 바꾼다
 ipcMain.handle('lib-rename-files', async (_e, pairs) => {

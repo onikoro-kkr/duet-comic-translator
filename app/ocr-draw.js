@@ -74,26 +74,89 @@ function paintLayer(canvas, layer){
 
 // ---------- AI 지우개로 메운 조각 (원본 그림 바로 위, 모든 레이어 아래) ----------
 // 조각 = { x, y, w, h: 쪽의 1/10000, src: 메운 그림(PNG, 칠한 곳 밖은 투명) }
+// 지금은 쪽마다 지운 곳을 모두 합친 그림 한 장: 서재 안 쪽이면 그 화 폴더의 ‘지운 그림’ 폴더에 파일(d.hf), 아니면 프로젝트 안(d.hd)
+// (예전 방식 d.ps — 조각 목록 — 은 쪽을 열 때 한 장으로 합쳐 옮긴다)
 const imgs = new Map();
 function imgOf(src, onload){
   let im = imgs.get(src);
-  if (!im) { im = new Image(); im.onload = () => { im._ok = 1; for (const f of im._w || []) f(); im._w = null; }; im.src = src; imgs.set(src, im); }
-  if (!im._ok && onload) (im._w = im._w || []).push(onload);
+  if (!im) {
+    im = new Image(); imgs.set(src, im);
+    const done = () => { for (const f of im._w || []) f(); im._w = null; };
+    im.onload = () => { im._ok = 1; done(); }; im.onerror = () => { im._bad = 1; done(); };
+    if (src.startsWith('hf:')) H.api().Native.readPath(src.slice(3)).then(r => { im._url = URL.createObjectURL(new Blob([r.data], { type: 'image/png' })); im.src = im._url; }).catch(() => { im._bad = 1; done(); });
+    else im.src = src;
+    while (imgs.size > 24) { const [k, o] = imgs.entries().next().value; if (o === im) break; if (o._url) URL.revokeObjectURL(o._url); imgs.delete(k); }
+  }
+  if (!im._ok && !im._bad && onload) (im._w = im._w || []).push(onload);
   return im._ok ? im : null;
 }
-const loadImg = src => new Promise(res => { const im = imgOf(src, () => res(imgs.get(src))); if (im) res(im); });
+const loadImg = src => new Promise(res => { const im = imgOf(src, () => res(imgs.get(src))); if (im || imgs.get(src)?._bad) res(im); });
+const HEAL_DIR = '지운 그림';
+const pageFile = pg => { const sc = H.scan(); return sc?.files?.[pg - 1] || null; };
+const dirOf = f => f.replace(/[\\/][^\\/]+$/, ''), sepOf = f => f.includes('\\') ? '\\' : '/';
+function inLibF(f){
+  const lib = H.api().settings?.libraryDir; if (!lib || !f) return false;
+  const n = v => v.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+  return n(f).startsWith(n(lib) + '/');
+}
+function healSrc(d, pg){
+  if (d?.hf) { const f = pageFile(pg); if (f) return 'hf:' + dirOf(f) + sepOf(f) + HEAL_DIR + sepOf(f) + d.hf; }
+  return d?.hd || null;
+}
+// 합친 그림을 저장: 서재 안 쪽이면 파일(바뀔 때마다 새 이름 — 되돌리기는 이름만 되돌린다), 아니면 프로젝트 안
+async function storeHeal(pg, canvas){
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  const f = pageFile(pg), N = H.api().Native;
+  if (f && N?.libPutFile && inLibF(f)) {
+    try {
+      const tok = String(H.scan().tok?.[pg - 1] ?? pg).replace(/[^\w]/g, ''), name = `${tok}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}.png`;
+      await N.libPutFile(dirOf(f) + sepOf(f) + HEAL_DIR, name, new Uint8Array(await blob.arrayBuffer()));
+      return { hf: name };
+    } catch {}
+  }
+  return { hd: await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }) };
+}
+// 지금 보이는 지운 곳 전부(합친 그림 + 예전 조각)를 W×Hh 캔버스 한 장으로
+async function healCanvas(pg, W, Hh){
+  const ps = patchesOf(pg), c = document.createElement('canvas'); c.width = W; c.height = Hh;
+  await Promise.all(ps.map(q => loadImg(q.src))); paintPatches(c, ps);
+  return c;
+}
+// 예전 조각 목록을 한 장으로 합쳐 옮긴다 (되돌리기 기록 없이 — 보이는 것은 그대로)
+const migrating = new Set();
+async function migrate(pg, W, Hh){
+  const d = data(pg), key = H.api().state().proj?.id + ':' + pg;
+  if (!d?.ps?.length || migrating.has(key) || healing) return;
+  migrating.add(key);
+  try {
+    const c = await healCanvas(pg, W, Hh), stored = await storeHeal(pg, c); c.width = c.height = 0;
+    const d2 = data(pg); if (!d2?.ps?.length || d2 !== d) return;
+    delete d2.ps; delete d2.hd; delete d2.hf; Object.assign(d2, stored);
+    H.api().touch?.(); invalidate(pg); syncCanvases();
+  } catch {} finally { migrating.delete(key); }
+}
+// 프로젝트를 처음 열었을 때: 쓰지 않는 옛 판 파일 정리 (휴지통에 간 쪽의 것은 남는다)
+const cleaned = new Set();
+function cleanOld(){
+  const A = H.api(), p = A.state().proj, N = A.Native, lib = A.settings?.libraryDir;
+  if (!p?.scan?.files || !N?.healClean || !lib || cleaned.has(p.id)) return; cleaned.add(p.id);
+  const by = new Map();                                   // 폴더 → [[쪽 열쇠, 지금 쓰는 파일 이름 | '']]
+  p.scan.files.forEach((f, i) => { if (!f || !inLibF(f)) return; const k = dirOf(f), tok = String(p.scan.tok?.[i] ?? i + 1).replace(/[^\w]/g, ''); (by.get(k) || by.set(k, []).get(k)).push([tok, p.scan.draw?.[i + 1]?.hf || '']); });
+  for (const [dir, keep] of by) N.healClean(lib, dir, keep).catch(() => {});
+}
 function paintPatches(canvas, ps, onload){
   const x = canvas.getContext('2d'), W = canvas.width, Hh = canvas.height;
   x.clearRect(0, 0, W, Hh);
   for (const q of ps || []) { const im = imgOf(q.src, onload); if (im) x.drawImage(im, q.x * W / 10000, q.y * Hh / 10000, q.w * W / 10000, q.h * Hh / 10000); }
 }
-const patchesOf = pg => data(pg)?.ps || [];
+const patchesOf = pg => { const d = data(pg); if (!d) return []; const src = healSrc(d, pg); return (src ? [{ x: 0, y: 0, w: 10000, h: 10000, src }] : []).concat(d.ps || []); };
 
 // ---------- 화면에 붙이기 ----------
 // 뷰어가 쪽을 그릴 때 부른다: 레이어마다 캔버스를 만들어 원본 그림과 글자 층 사이·위에 끼운다
 let mounted = null;              // { pg, wrap, canvases: Map(id → canvas) }
 function mount(wrap, pg, base){
   mounted = { pg, wrap, base, canvases: new Map() };
+  cleanOld();
   syncCanvases();
   renderPanel();
 }
@@ -108,8 +171,9 @@ function syncCanvases(){
   if (ps.length) {
     if (!pc) { pc = mounted.patch = document.createElement('canvas'); pc.className = 'dl dpatch'; pc.style.zIndex = 0; }
     if (pc.width !== base.width || pc.height !== base.height) { pc.width = base.width; pc.height = base.height; pc._key = ''; }
-    const key = ps.length + ':' + ps.map(q => q.src.length).join(',');
+    const key = ps.length + ':' + ps.map(q => q.src.length + (q.src.startsWith('hf:') ? q.src : '')).join(',');
     if (pc._key !== key) { pc._key = key; paintPatches(pc, ps, () => { pc._key = ''; syncCanvases(); }); }
+    if (data(pg)?.ps?.length) migrate(pg, base.width, base.height);
     if (pc.parentNode !== wrap) wrap.insertBefore(pc, base.nextSibling);
   } else if (pc) { pc.remove(); pc.width = pc.height = 0; mounted.patch = null; }
   ls.forEach((l, k) => {
@@ -172,8 +236,8 @@ function renderPanel(){
       html += `<div class="dp-row${on}" data-id="${l.id}">${eye}<span class="dp-name" title="${L('두 번 눌러 이름 바꾸기', 'Double-click to rename')}">✎ ${esc(l.n)}</span>${mv}<button data-dp="del" title="${L('레이어 지우기', 'Delete layer')}">🗑</button></div>`;
     }
   }
-  const np = patchesOf(pg).length;
-  if (np) html += `<div class="dp-row dp-heal"><span class="dp-eye">✦</span><span class="dp-name">${L('AI 지우개로 지운 곳', 'AI-erased areas')} <small>${np}</small></span><button data-dp="clearps" title="${L('AI 지우개로 지운 곳을 모두 되돌리기', 'Undo all AI-erased areas')}">🗑</button></div>`;
+  const np = patchesOf(pg).length ? '' : 0;
+  if (np === '') html += `<div class="dp-row dp-heal"><span class="dp-eye">✦</span><span class="dp-name">${L('AI 지우개로 지운 곳', 'AI-erased areas')} <small>${np}</small></span><button data-dp="clearps" title="${L('AI 지우개로 지운 곳을 모두 되돌리기', 'Undo all AI-erased areas')}">🗑</button></div>`;
   html += `<div class="dp-row dp-base"><span class="dp-eye">🔒</span><span class="dp-name">${H.erasedShown() ? L('원본 (글자 지운 그림)', 'Original (lettering erased)') : L('원본 그림', 'Original page')}</span></div>`;
   list.innerHTML = html;
   const a = ls.find(l => l.id === active && !l.t), op = $('[data-dp="op"]', panel);
@@ -222,7 +286,7 @@ function onPanelClick(e){
   const a = b?.dataset.dp;
   if (a === 'tog') { open = !open; H.st().lpOpen = open; H.save(); return renderPanel(); }
   if (a === 'add') return addLayer();
-  if (a === 'clearps') return change(pg, L('AI 지우개 모두 되돌리기', 'Clear AI-erased areas'), d => { delete d.ps; });
+  if (a === 'clearps') return change(pg, L('AI 지우개 모두 되돌리기', 'Clear AI-erased areas'), d => { delete d.ps; delete d.hf; delete d.hd; });
   if (row?.dataset.box != null) {
     const i = +row.dataset.box;
     if (a === 'beye') { const x = H.segs()[i]; return H.api().commit(x.hv ? L('글상자 보이기', 'Show text box') : L('글상자 숨기기', 'Hide text box'), tx => tx.set(i, { hv: x.hv ? 0 : 1 }), x.id); }
@@ -341,9 +405,12 @@ async function healStroke(pg, base, s){
   const pw = bx1 - bx0, ph = by1 - by0, pc = document.createElement('canvas'); pc.width = pw; pc.height = ph;
   const px = pc.getContext('2d'); px.drawImage(r.bitmap, bx0 - sx, by0 - sy, pw, ph, 0, 0, pw, ph); r.bitmap.close?.();
   px.globalCompositeOperation = 'destination-in'; px.filter = 'blur(1px)'; px.drawImage(maskAt(pw, ph, bx0, by0, 6), 0, 0);
-  const src = pc.toDataURL('image/png'); crop.width = crop.height = pc.width = pc.height = 0;
-  await loadImg(src);
-  change(pg, L('AI 지우개', 'AI eraser'), d => { (d.ps = d.ps || []).push({ x: bx0 / W * 10000, y: by0 / Hh * 10000, w: pw / W * 10000, h: ph / Hh * 10000, src }); });
+  crop.width = crop.height = 0;
+  // 지금까지 지운 곳 + 이번 조각을 한 장으로 합쳐 저장 (조각을 따로 쌓지 않는다)
+  const merged = await healCanvas(pg, W, Hh); merged.getContext('2d').drawImage(pc, bx0, by0); pc.width = pc.height = 0;
+  const stored = await storeHeal(pg, merged); merged.width = merged.height = 0;
+  await loadImg(healSrc(stored, pg));
+  change(pg, L('AI 지우개', 'AI eraser'), d => { delete d.ps; delete d.hd; delete d.hf; Object.assign(d, stored); });
 }
 // 스포이드: 그 자리의 색(원본 그림 + 보이는 그림 레이어)을 펜 색으로
 function pick(e, wrap){

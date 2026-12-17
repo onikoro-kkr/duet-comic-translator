@@ -786,6 +786,12 @@ async function mergeEp(srcId, dstId, quiet = false){
     const name = String(off + k + 1).padStart(3, '0') + ((/\.[^.\\/]+$/.exec(a.scan.files[k])?.[0]) || '.png').toLowerCase();
     nf.push(await N.libPutFile(dir, name, r.data));
   }
+  // AI 지우개로 지운 그림(쪽마다 한 장)도 함께 옮겨 붙인다
+  for (const [pg, d] of Object.entries(a.scan.draw || {})) {
+    const f = a.scan.files[+pg - 1]; if (!d?.hf || !f) continue;
+    const sp = f.includes('\\') ? '\\' : '/', src = f.replace(/[\\/][^\\/]+$/, '') + sp + '지운 그림' + sp + d.hf;
+    try { const r = await N.readPath(src); await N.libPutFile(dir + (dir.includes('\\') ? '\\' : '/') + '지운 그림', d.hf, r.data); } catch {}
+  }
   const L0 = b.scan.L.length, a0 = a.scan.pages?.[0] || 1, rid = () => Math.random().toString(36).slice(2, 10);
   const draw = { ...(b.scan.draw || {}) };
   for (const [pg, d] of Object.entries(a.scan.draw || {})) draw[+pg - a0 + 1 + off] = d;

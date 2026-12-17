@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('duetNative', {
   libEpDir: (base, series, ep) => ipcRenderer.invoke('lib-ep-dir', base, series, ep),
   libPutFile: (dir, name, data) => ipcRenderer.invoke('lib-put-file', dir, name, data),
   libRenameFiles: pairs => ipcRenderer.invoke('lib-rename-files', pairs),
+  healClean: (base, dir, keep) => ipcRenderer.invoke('heal-clean', base, dir, keep),
   pdfImages: data => ipcRenderer.invoke('pdf-images', data),
   libTrashPut: (base, meta, paths) => ipcRenderer.invoke('lib-trash-put', base, meta, paths),
   libTrashList: base => ipcRenderer.invoke('lib-trash-list', base),
