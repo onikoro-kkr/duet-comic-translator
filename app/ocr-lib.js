@@ -22,7 +22,9 @@ const thumbs = new Map();                         // 그림 경로 → 작은 �
 // ---------- 진행 ----------
 const left = e => e.counts?.[0] ?? e.total;
 const pctOf = (total, todo) => total ? Math.floor((total - todo) / total * 1000) / 10 : 0;
-const isDone = e => e.total > 0 && left(e) === 0 && !e.todo;
+const isDone = e => (e.pages > 0 && (e.fin || 0) >= e.pages) || (e.total > 0 && left(e) === 0 && !e.todo);
+// 화 진행률: 말풍선이 없으면(이미 번역된 그림 등) ✔ 끝냄 표시한 쪽 수로
+const pctE = e => e.total ? pctOf(e.total, left(e)) : pctOf(e.pages || 0, (e.pages || 0) - (e.fin || 0));
 function bar(c, total){
   const n = total || 1, w = k => (c[k] / n * 100).toFixed(2) + '%';
   return `<div class="lb-bar" title="${esc(L(`확정 ${c[3]} · 수정 ${c[2]} · AI ${c[1]} · 미번역 ${c[0]}`, `Confirmed ${c[3]} · edited ${c[2]} · AI ${c[1]} · untranslated ${c[0]}`))}"><span style="width:${w(3)};background:var(--teal)"></span><span style="width:${w(2)};background:var(--blue)"></span><span style="width:${w(1)};background:var(--amber)"></span></div>`;
@@ -71,7 +73,7 @@ function renderHome(el){
   else h += `<div class="lb-grid">${list.map(([name, eps]) => {
     const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
     return `<button class="lb-card" data-lb="series" data-s="${esc(name)}" data-drop="series">
-      <div class="lb-cv">${eps[0]?.cover ? `<img data-cover="${esc(eps[0].cover)}" alt="" draggable="false">` : ''}<span class="lb-fold">📁</span></div>
+      <div class="lb-cv">${eps[0]?.cover ? `<img data-cover="${esc(eps[0].cover)}" alt="" draggable="false">` : ''}<span class="lb-fold">📁</span>${isFin(name) ? `<span class="lb-finb">${L('완결', 'Complete')}</span>` : ''}</div>
       <div class="lb-t">${esc(name)}</div>
       <div class="lb-s">${!eps.length ? L('아직 화가 없습니다', 'No episodes yet') : up ? L(`${esc(eps[up - 1].ep || up + '화')}까지 완료`, `Done through ${esc(eps[up - 1].ep || up)}`) : L('번역 중', 'In progress')} · ${L('완료', 'Done')} ${nd} / ${eps.length}${L('화', ' eps')}</div>
       <div class="lb-pr">${bar(s.c, s.total)}<b>${p}%</b></div></button>`;
@@ -98,31 +100,32 @@ function renderSeries(el, name, eps){
       <button class="btn ghost lb-sm" data-lb="renameSeries" title="${esc(L('작품 이름 바꾸기', 'Rename series'))}">✎</button>
       ${eps.length ? '' : `<button class="btn ghost lb-sm" data-lb="dropSeries" title="${esc(L('빈 작품 지우기', 'Remove the empty series'))}">🗑</button>`}
       <span style="flex:1"></span>
-      <button class="btn primary lb-sm" data-lb="import" data-s="${esc(name)}">＋ ${L('새 화 추가', 'Add episode')}</button></div>
+      <label class="lb-fin${isFin(name) ? ' on' : ''}" title="${esc(L('체크하면 완결 작품이 되어 실수로라도 화·쪽을 더 넣을 수 없습니다. 풀면 다시 넣을 수 있습니다.', 'Tick to mark the series complete: nothing more can be added until you untick it.'))}"><input type="checkbox" data-fin="${esc(name)}"${isFin(name) ? ' checked' : ''}> ✓ ${L('완결', 'Complete')}</label>
+      ${isFin(name) ? '' : `<button class="btn primary lb-sm" data-lb="import" data-s="${esc(name)}">＋ ${L('새 화 추가', 'Add episode')}</button>`}</div>
     ${eps.length ? `<div class="lb-sum"><span>${up ? L(`<b>${esc(eps[up - 1].ep || up)}</b>까지 완료`, `Done through <b>${esc(eps[up - 1].ep || up)}</b>`) : L('아직 끝난 화가 없습니다', 'No finished episode yet')} · ${L('완료', 'Done')} <b>${nd}</b> / ${eps.length}${L('화', ' eps')} · ${L('전체', 'Total')} <b>${p}%</b></span>${bar(s.c, s.total)}</div>
     <div class="lb-grid">${eps.map(e => {
-      const pe = pctOf(e.total, left(e)), done = isDone(e);
+      const pe = pctE(e), done = isDone(e);
       return `<div class="lb-card lb-epc${done ? ' done' : ''}" data-id="${esc(e.id)}" data-lb="ep" role="button" tabindex="0" draggable="true" data-drag="${esc(e.id)}" data-selk="${esc(e.id)}" data-drop="ep">
         <div class="lb-cv">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="" draggable="false">` : ''}<span class="lb-fold">📁</span>${done ? `<span class="lb-done">✓</span>` : ''}</div>
         <div class="lb-t">${esc(e.ep || e.title)}</div>
-        <div class="lb-s">${e.pages || 0}${L('쪽', ' p')} · ${e.total}${L('개 말풍선', ' bubbles')}</div>
+        <div class="lb-s">${e.pages || 0}${L('쪽', ' p')} · ${e.total}${L('개 말풍선', ' bubbles')}${e.fin ? ` · ✔ ${e.fin}${L('쪽 끝냄', ' finished')}` : ''}</div>
         <div class="lb-pr">${bar(e.counts, e.total)}<b>${pe}%</b></div>
         <button class="btn ghost lb-sm lb-more" data-lb="more" title="${esc(L('더 보기', 'More'))}">⋯</button></div>`;
     }).join('')}</div>`
     : `<div class="lb-empty">${L('아직 화 폴더가 없습니다. ‘＋ 새 화 추가’로 PDF·그림·압축 파일을 넣거나, 아래 ‘분류 안 된 만화’를 여기로 끌어 놓으세요.', 'No episode folders yet. Use “＋ Add episode”, or drag an unsorted item here.')}</div>`}
-    <div class="lb-newep" data-drop="newep" data-s="${esc(name)}">＋ ${L(`여기에 놓으면 새 화(${esc(nextEp(name))})가 됩니다`, `Drop here for a new episode (${esc(nextEp(name))})`)}</div>
+    ${isFin(name) ? `<div class="lb-finnote">✓ ${L('완결된 작품입니다 — 화·쪽을 더 넣으려면 위의 ‘완결’ 체크를 푸세요.', 'This series is complete — untick “Complete” above to add more.')}</div>` : `<div class="lb-newep" data-drop="newep" data-s="${esc(name)}">＋ ${L(`여기에 놓으면 새 화(${esc(nextEp(name))})가 됩니다`, `Drop here for a new episode (${esc(nextEp(name))})`)}</div>`}
     ${(() => { const o = groups().others; return o.length ? `<div class="recent-h lb-drop-h" data-drop="none"><span>${L('분류 안 된 만화', 'Unsorted')}</span><span style="font-weight:500">${L('화 폴더 위에 놓으면 그 화 뒤에 이어 붙고, 위 칸에 놓으면 새 화가 됩니다', 'drop on an episode to append, or above for a new episode')}</span></div><div class="lb-rows" data-drop="none">${o.slice(0, 30).map(rowHTML).join('')}</div>` : ''; })()}`;
   bind(el); loadThumbs(el);
 }
 // 화 폴더 안: 쪽 그림들 (쪽마다 말풍선·번역 진행)
 async function renderEp(el, e){
-  const pe = pctOf(e.total, left(e));
+  const pe = pctE(e);
   el.innerHTML = `<div class="lb-head">
       <button class="btn ghost lb-sm" data-lb="upEp">← ${esc(e.series || L('서재', 'Library'))}</button>
       <span class="lb-crumb"><button class="lb-cb" data-lb="crumb" data-to="home">${L('서재', 'Library')}</button> <span class="lb-dim">›</span> ${e.series ? `<button class="lb-cb" data-lb="crumb" data-to="series" data-s="${esc(e.series)}">${esc(e.series)}</button>` : e.oneshot ? `<button class="lb-cb" data-lb="crumb" data-to="short">${L('단편', 'One-shots')}</button>` : `<button class="lb-cb" data-lb="crumb" data-to="none">${L('분류 안 됨', 'Unsorted')}</button>`} <span class="lb-dim">›</span> 📁 <b>${esc(e.ep || e.title)}</b></span>
       <span style="flex:1"></span>
 
-      <button class="btn line lb-sm" data-lb="addPages" title="${esc(L('이 화 뒤에 쪽(그림)을 이어 붙입니다', 'Append pages to this episode'))}">＋ ${L('쪽 추가', 'Add pages')}</button>
+      ${isFin(e.series) ? `<span class="lb-finb lb-finb-in">✓ ${L('완결', 'Complete')}</span>` : `<button class="btn line lb-sm" data-lb="addPages" title="${esc(L('이 화 뒤에 쪽(그림)을 이어 붙입니다', 'Append pages to this episode'))}">＋ ${L('쪽 추가', 'Add pages')}</button>`}
       <button class="btn line lb-sm" data-lb="zip">ZIP</button><button class="btn line lb-sm" data-lb="pdf">PDF</button>
       <button class="btn ghost lb-sm" data-lb="more">⋯</button>
       <button class="btn primary lb-sm" data-lb="open">${L('번역하기', 'Translate')}</button></div>
@@ -140,15 +143,29 @@ async function renderEp(el, e){
   if (curEp !== e.id || !el.querySelector('#lbPgv')) return;
   const files = p?.scan?.files || [], L0 = p?.scan?.L || [], per = new Map();
   for (const x of p?.segs || []) { const pg = x.ln && L0[x.ln[0]]?.[0]; if (!pg) continue; const c = per.get(pg) || [0, 0]; c[0]++; if ((x.t || '').trim()) c[1]++; per.set(pg, c); }
-  const done = p?.scan?.done;
+  const done = p?.scan?.done, fin = p?.scan?.fin || [];
   $('#lbPgv', el).innerHTML = files.length ? `<div class="lb-pgs lb-pgs-v">${files.map((f, i) => {
     const c = per.get(i + 1) || [0, 0], w = c[0] ? c[1] / c[0] * 100 : 100;
+    if (fin[i]) return `<button class="lb-pg lb-pgfin" data-lb="openPg" data-pg="${i + 1}" data-selk="${i + 1}" draggable="true" title="${esc(L('✔ 끝냄 — 다 된 쪽 (오른쪽 클릭으로 풀기)', '✔ Finished — right-click to unmark'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false"><span class="lb-pgfb">✔ ${L('끝냄', 'Finished')}</span></div>
+      <span><b title="${esc(f.split(/[\\/]/).pop())}">${esc(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))}</b> <small>✔ ${L('끝냄', 'finished')}</small></span>
+      <div class="lb-bar lb-pgbar"><span style="width:100%;background:var(--teal)"></span></div></button>`;
     return `<button class="lb-pg" data-lb="openPg" data-pg="${i + 1}" data-selk="${i + 1}" draggable="true" title="${esc(L('클릭: 뷰어에서 열기 · 끌기: 순서 바꾸기 · 오른쪽 클릭: 이름·번호 바꾸기', 'Click: open · Drag: reorder · Right-click: rename / renumber'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false"></div>
       <span><b title="${esc(f.split(/[\\/]/).pop())}">${esc(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))}</b> <small>${done && !done[i] ? `<i class="lb-tag none">${L('인식 전', 'not read')}</i>` : c[0] ? L(`말풍선 ${c[0]} · 번역 ${c[1]}`, `${c[1]}/${c[0]}`) : L('말풍선 없음', 'no bubbles')}</small></span>
       <div class="lb-bar lb-pgbar"><span style="width:${done && !done[i] ? 0 : w.toFixed(1)}%;background:${c[0] && c[1] < c[0] ? 'var(--amber)' : 'var(--teal)'}"></span></div></button>`;
   }).join('')}</div>` : `<div class="lb-empty">${L('쪽 그림이 없습니다.', 'No pages.')}</div>`;
   loadThumbs(el);
   pageGrid(el, e, files.length);
+}
+// ✔ 끝냄: 다른 곳에서 다 만든 쪽 등 — 번역 진행과 상관없이 다 된 쪽으로 센다 (scan.fin[쪽])
+async function setFinPages(id, pgs, on){
+  const A = api(), p = await A.readEntry(id); if (!p?.scan?.files) return;
+  const n = p.scan.files.length, fin = Array.from({ length: n }, (_, k) => !!p.scan.fin?.[k]);
+  for (const pg of pgs) if (pg >= 1 && pg <= n) fin[pg - 1] = !!on;
+  await A.updateEntry(id, { scan: { ...p.scan, fin } });
+  if (A.state().proj?.id === id && A.state().proj.scan) A.state().proj.scan.fin = fin;
+  A.toast(on ? L(`${pgs.length}쪽을 ✔ 끝냄으로 표시했습니다.`, `Marked ${pgs.length} page(s) finished.`) : L(`${pgs.length}쪽의 끝냄 표시를 풀었습니다.`, `Unmarked ${pgs.length} page(s).`), 'ok');
+  redrawEp(); NS.Viewer?.syncFin?.();
+  return fin;
 }
 // ---------- 화 폴더 안 쪽 정리: 오른쪽 클릭 메뉴 · 끌어서 순서 바꾸기 ----------
 function pageGrid(el, e, n){
@@ -164,6 +181,8 @@ function pageGrid(el, e, n){
       return popMenu(at0, [
         [L(`고른 ${m}쪽 글자 인식`, `Recognize ${m} pages`), () => { sel.clear(); NS._ocrPages(e.id, grp.map(k => k + 1)); }],
         [L(`고른 ${m}쪽 인식+AI 번역`, `Recognize + AI-translate ${m} pages`), () => aiTranslate(e.id)],
+        [L(`고른 ${m}쪽 ✔ 끝냄으로`, `Mark ${m} pages finished`), () => { sel.clear(); setFinPages(e.id, grp.map(k => k + 1), true); }],
+        [L(`고른 ${m}쪽 끝냄 풀기`, `Unmark ${m} pages`), () => { sel.clear(); setFinPages(e.id, grp.map(k => k + 1), false); }],
         [L(`고른 ${m}쪽 맨 앞으로`, `Move ${m} pages to the front`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, 0)); }],
         [L(`고른 ${m}쪽 맨 뒤로`, `Move ${m} pages to the end`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, n)); }],
         [L('고르기 풀기', 'Clear selection'), () => sel.clear()],
@@ -172,7 +191,9 @@ function pageGrid(el, e, n){
     }
     sel?.clear();
     const move = to => { const o = order.slice(); o.splice(i, 1); o.splice(Math.max(0, Math.min(n - 1, to)), 0, i); return rewritePages(e.id, o); };
+    const isFinPg = b.classList.contains('lb-pgfin');
     const items = [
+      [isFinPg ? L('✔ 끝냄 풀기', 'Unmark finished') : L('✔ 끝냄 (다 된 쪽으로)', 'Mark finished'), () => setFinPages(e.id, [i + 1], !isFinPg)],
       [L('이 쪽 글자 인식', 'Recognize this page'), () => NS._ocrPages(e.id, [i + 1])],
       [L('이 쪽 인식+AI 번역', 'Recognize + AI-translate this page'), () => { sel?.clear(); sel?.set.add(String(i + 1)); aiTranslate(e.id); }],
       [L('이름(번호) 바꾸기…', 'Rename / renumber…'), () => renamePage(e, i, n)],
@@ -243,7 +264,7 @@ async function rewritePages(id, o, msg){
     const files = out;
     const tok = o.map(old => sc.tok?.[old] ?? String(old + 1));
     const names = o.map(old => sc.names?.[old] || '');
-    const doneArr = sc.done ? o.map(old => sc.done[old] !== false) : undefined;
+    const doneArr = sc.done ? o.map(old => sc.done[old] !== false) : undefined, finArr = sc.fin ? o.map(old => !!sc.fin[old]) : undefined;
     const mapPg = pg => neu.has(pg - 1) ? neu.get(pg - 1) + 1 : 0;
     // 글자 칸: 빠진 쪽의 칸은 버리고 새 번호 순서로 다시 줄 세운다
     const keepL = sc.L.map((l, k) => [k, l]).filter(([, l]) => mapPg(l[0])).map(([k, l]) => [k, [mapPg(l[0]), ...l.slice(1)]]);
@@ -252,7 +273,7 @@ async function rewritePages(id, o, msg){
     const segs = p.segs.filter(x => !x.ln || li.has(x.ln[0])).map(x => x.ln ? { ...x, ln: [li.get(x.ln[0]), li.get(x.ln[1]) ?? li.get(x.ln[0])] } : x);
     segs.sort((a, b) => (a.ln ? keepL[a.ln[0]][1][0] : 1e9) - (b.ln ? keepL[b.ln[0]][1][0] : 1e9));   // 쪽 순서대로 (같은 쪽 안은 원래 순서)
     const draw = {}; for (const [pg, d] of Object.entries(sc.draw || {})) { const q = mapPg(+pg); if (q) draw[q] = d; }
-    const scan = { ...sc, files, names, tok, L: keepL.map(x => x[1]), draw, pages: [1, o.length], ...(doneArr ? { done: doneArr } : {}) };
+    const scan = { ...sc, files, names, tok, L: keepL.map(x => x[1]), draw, pages: [1, o.length], ...(doneArr ? { done: doneArr } : {}), ...(finArr ? { fin: finArr } : {}) };
     thumbs.clear();
     NS.Viewer?.dropSrc?.(id);
     await A.updateEntry(id, { segs, scan });
@@ -335,7 +356,7 @@ async function pasteTranslation(id){
   m.el?.classList?.add('lb-wide');
 }
 function rowHTML(e){
-  const p = pctOf(e.total, left(e)), done = isDone(e);
+  const p = pctE(e), done = isDone(e);
   return `<div class="lb-row${done ? ' done' : ''}" data-id="${esc(e.id)}" draggable="true" data-drag="${esc(e.id)}" data-selk="${esc(e.id)}" title="${esc(L('끌어서 작품·화 폴더에 넣을 수 있습니다', 'Drag into a series or episode folder'))}">
     <button class="lb-th" data-lb="open" title="${esc(L('열기', 'Open'))}">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="" draggable="false">` : '<span>📄</span>'}</button>
     <button class="lb-info" data-lb="open"><div class="lb-t">${e.oneshot ? `<i class="lb-tag one">${L('단편', 'One-shot')}</i> ` : ''}${esc(e.series ? (e.ep || e.title) : e.title)}${done ? ` <i class="lb-ok">✓ ${L('완료', 'Done')}</i>` : ''}</div>
@@ -436,7 +457,7 @@ async function trashPages(id, pgs){
   if (pgs.length >= n) return A.toast(L('쪽을 모두 뺄 수는 없습니다. 화를 지우려면 ⋯ → 휴지통으로를 쓰세요.', 'You cannot remove every page.'), 'err');
   const pages = pgs.map(pg => {
     const li = sc.L.map((l, k) => l[0] === pg ? k : -1).filter(k => k >= 0), loc = new Map(li.map((k, j) => [k, j]));
-    return { pg, name: sc.names?.[pg - 1] || '', tok: sc.tok?.[pg - 1], done: sc.done ? sc.done[pg - 1] : true, draw: sc.draw?.[pg] || null,
+    return { pg, name: sc.names?.[pg - 1] || '', tok: sc.tok?.[pg - 1], done: sc.done ? sc.done[pg - 1] : true, fin: !!sc.fin?.[pg - 1], draw: sc.draw?.[pg] || null,
       L: li.map(k => sc.L[k].slice(1)), segs: p.segs.filter(x => x.ln && sc.L[x.ln[0]]?.[0] === pg).map(x => ({ ...x, ln: [loc.get(x.ln[0]), loc.get(x.ln[1]) ?? loc.get(x.ln[0])] })) };
   });
   await N.libTrashPut(lib, { kind: 'pages', entryId: id, title: p.title, pages }, pgs.map(pg => sc.files[pg - 1]));
@@ -473,7 +494,8 @@ async function restoreTrash(item){
       if (q.draw) draw[pg] = q.draw;
     });
     const scan = { ...sc, L: LL, draw, files: sc.files.concat(r.paths), names: (sc.names || []).concat(item.pages.map(q => q.name)), pages: [1, n0 + r.paths.length],
-      ...(sc.tok ? { tok: sc.tok.concat(item.pages.map(q => q.tok || NS._tok())) } : {}), ...(sc.done ? { done: sc.done.concat(item.pages.map(q => q.done !== false)) } : {}) };
+      ...(sc.tok ? { tok: sc.tok.concat(item.pages.map(q => q.tok || NS._tok())) } : {}), ...(sc.done ? { done: sc.done.concat(item.pages.map(q => q.done !== false)) } : {}),
+      ...(sc.fin || item.pages.some(q => q.fin) ? { fin: Array.from({ length: n0 }, (_, k) => !!sc.fin?.[k]).concat(item.pages.map(q => !!q.fin)) } : {}) };
     NS.Viewer?.dropSrc?.(e.id);
     await A.updateEntry(e.id, { segs, scan });
     const order = [...Array(n0).keys()];                           // 원래 번호 자리로
@@ -523,6 +545,16 @@ function bind(el){
   if (el._lbBound) return; el._lbBound = true;
   sel = selector(el, selItems, it => it.dataset.selk);
   // 오른쪽 클릭: 고른 것이 여럿이면 한꺼번에, 아니면 그 화의 메뉴 (화 폴더 안의 쪽은 pageGrid가 맡는다)
+  el.addEventListener('change', ev => { const c = ev.target.closest?.('[data-fin]'); if (c) setFin(c.dataset.fin, c.checked); });
+  el.addEventListener('contextmenu', ev => {
+    const sc = ev.target.closest('[data-lb="series"]'); if (!sc) return;
+    ev.preventDefault(); const s = sc.dataset.s;
+    const at = { getBoundingClientRect: () => ({ right: ev.clientX + 1, bottom: ev.clientY, left: ev.clientX, top: ev.clientY }) };
+    popMenu(at, [
+      [L('열기', 'Open'), () => { cur = s; curEp = null; renderHome(el); }],
+      [isFin(s) ? L('✓ 완결 풀기 (다시 넣을 수 있게)', 'Unmark complete') : L('✓ 완결로 표시 (더 못 넣게)', 'Mark complete'), () => setFin(s, !isFin(s))],
+    ]);
+  });
   el.addEventListener('contextmenu', ev => {
     const it = ev.target.closest('[data-drag]'); if (!it || curEp) return;
     ev.preventDefault();
@@ -546,20 +578,20 @@ function bind(el){
   el.addEventListener('dragover', ev => {
     if (dragId || !ev.dataTransfer?.types?.includes('Files')) return;
     const t = ev.target.closest('[data-drop]'); clear();
-    if (t) t.classList.add('lb-over');
+    if (t && !isFin(finSer(t))) t.classList.add('lb-over');
   });
   el.addEventListener('dragleave', ev => { if (!dragId && !el.contains(ev.relatedTarget)) clear(); });
   el.addEventListener('drop', () => { if (!dragId) clear(); });
   el.addEventListener('dragover', ev => {
     if (!dragId) return;
     const t = ev.target.closest('[data-drop]'); clear();
-    if (!t || (t.dataset.drop === 'ep' && dragIds.includes(t.dataset.id))) return;
+    if (!t || (t.dataset.drop === 'ep' && dragIds.includes(t.dataset.id)) || isFin(finSer(t))) return;
     ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'; t.classList.add('lb-over');
   });
   el.addEventListener('drop', async ev => {
     if (!dragId) return;
     const t = ev.target.closest('[data-drop]'), ids = dragIds; ev.preventDefault(); ev.stopPropagation(); clear(); dragId = null;
-    if (!t) return;
+    if (!t || blocked(finSer(t))) return;
     const k = t.dataset.drop;
     try {
       if (k === 'ep') {
@@ -587,7 +619,7 @@ function bind(el){
     if (k === 'back') { cur = curEp = null; return renderHome(el); }
     if (k === 'ep') { if (ev.target.closest('[data-lb="more"]')) return; curEp = id; return renderHome(el); }
     if (k === 'upEp') { curEp = null; return renderHome(el); }
-    if (k === 'addPages') { const e = (api().state().lib || []).find(x => x.id === id); return e && importNew(e.series, null, { ep: e.ep }); }
+    if (k === 'addPages') { const e = (api().state().lib || []).find(x => x.id === id); return e && !blocked(e.series) && importNew(e.series, null, { ep: e.ep }); }
     if (k === 'ocr') {
       const e = entry(id); if (!e) return;
       let pgs = sel?.size() ? sel.keys().map(Number) : null;
@@ -682,9 +714,24 @@ async function renameEp(e){
 async function moveEp(e){
   const names = groups().list.map(([n]) => n);
   const series = await api().promptBox(L(`작품 이름 (지금 있는 작품: ${names.join(', ') || '없음'})`, `Series name (existing: ${names.join(', ') || 'none'})`), e.series || names[0] || e.title);
-  if (!series || series === e.series) return;
+  if (!series || series === e.series || blocked(series)) return;
   const ep = e.ep || nextEp(series);
   await relocate(e.id, { series, ep, title: titleOf(series, ep), oneshot: false }, series, ep);
+}
+// ---------- 완결 작품: 체크해 두면 화·쪽을 더 넣지 못한다 (체크를 풀면 다시 넣을 수 있다) ----------
+function isFin(s){ return !!(s && api().settings.libDone?.[s]); }
+function finSer(t){ if (!t) return ''; const k = t.dataset?.drop; return k === 'series' || k === 'newep' ? t.dataset.s : k === 'ep' ? (entry(t.dataset.id)?.series || '') : ''; }
+function blocked(s){
+  if (!isFin(s)) return false;
+  api().toast(L(`<b>${esc(s)}</b>은(는) 완결된 작품이라 더 넣을 수 없습니다. 작품 화면의 ‘✓ 완결’ 체크를 풀면 다시 넣을 수 있습니다.`, `<b>${esc(s)}</b> is marked complete, so nothing can be added. Untick “✓ Complete” in the series to add again.`), 'err', 6000);
+  return true;
+}
+function setFin(s, on){
+  const st = api().settings; st.libDone = { ...(st.libDone || {}) };
+  if (on) st.libDone[s] = true; else delete st.libDone[s];
+  api().saveSettings();
+  api().toast(on ? L(`<b>${esc(s)}</b>을(를) 완결로 표시했습니다. 이제 화·쪽을 더 넣을 수 없습니다.`, `<b>${esc(s)}</b> is now complete; nothing more can be added.`) : L(`<b>${esc(s)}</b>의 완결 표시를 풀었습니다. 다시 넣을 수 있습니다.`, `<b>${esc(s)}</b> is no longer complete.`), 'ok');
+  if (homeEl) renderHome(homeEl);
 }
 // ---------- 옮기기 (끌어 놓기·메뉴) ----------
 const entry = id => (api().state().lib || []).find(x => x.id === id);
@@ -703,7 +750,7 @@ async function relocate(id, patch, folder, name){
 }
 async function toSeries(id, name){
   const e = entry(id); if (!e || !name) return;
-  if (e.series === name) return;
+  if (e.series === name || blocked(name)) return;
   const ep = nextEp(name);
   await relocate(id, { series: name, ep, title: titleOf(name, ep), oneshot: false }, name, ep);
   api().toast(L(`“${esc(e.title)}”을(를) <b>${esc(name)} / ${esc(ep)}</b>(으)로 넣었습니다.`, `Moved “${esc(e.title)}” to <b>${esc(name)} / ${esc(ep)}</b>.`), 'ok');
@@ -721,7 +768,7 @@ async function toNone(id){
 // 화 폴더 위에 놓기: 그 화 뒤에 쪽을 이어 붙인다 (번역·글자 설정·그림 레이어도 그대로) — 놓은 쪽은 하나로 합쳐지고 사라진다
 async function mergeEp(srcId, dstId, quiet = false){
   const A = api(), N = A.Native, se = entry(srcId), de = entry(dstId);
-  if (!se || !de || !N) return;
+  if (!se || !de || !N || blocked(de.series)) return;
   const a = await A.readEntry(srcId); let b = await A.readEntry(dstId);
   if (a?.scan?.mode !== 'manga' || a.scan.kind !== 'img' || b?.scan?.mode !== 'manga' || b.scan.kind !== 'img' || !A.settings.libraryDir) return A.toast(L('그림으로 만든 만화끼리만 이어 붙일 수 있습니다.', 'Only comics made from images can be merged.'), 'err');
   const off = b.scan.files.length, n = a.scan.files.length;
@@ -739,6 +786,7 @@ async function mergeEp(srcId, dstId, quiet = false){
   for (const [pg, d] of Object.entries(a.scan.draw || {})) draw[+pg - a0 + 1 + off] = d;
   const scan = { ...b.scan, L: b.scan.L.concat(a.scan.L.map(l => [l[0] - a0 + 1 + off, ...l.slice(1)])), files: b.scan.files.concat(nf), names: (b.scan.names || []).concat(a.scan.names || []), pages: [b.scan.pages?.[0] || 1, off + n], draw,
     ...(b.scan.done || a.scan.done ? { done: (b.scan.done || b.scan.files.map(() => true)).concat(a.scan.done || a.scan.files.map(() => true)) } : {}),
+    ...(b.scan.fin || a.scan.fin ? { fin: Array.from({ length: off }, (_, k) => !!b.scan.fin?.[k]).concat(Array.from({ length: n }, (_, k) => !!a.scan.fin?.[k])) } : {}),
     ...(b.scan.tok ? { tok: b.scan.tok.concat(a.scan.tok?.length === n ? a.scan.tok : nf.map(() => NS._tok())) } : {}) };
   const segs = b.segs.concat(a.segs.map(x => ({ ...x, id: rid(), ln: x.ln ? [x.ln[0] + L0, x.ln[1] + L0] : x.ln })));
   thumbs.clear();   NS.Viewer?.dropSrc?.(dstId); NS.Viewer?.dropSrc?.(srcId);
@@ -757,6 +805,7 @@ async function newSeries(el){
 async function renameSeries(name){
   const nn = await api().promptBox(L('작품 이름 바꾸기', 'Rename series'), name); if (!nn || nn === name) return;
   const st = api().settings; if ((st.libSeries || []).includes(name)) { st.libSeries = st.libSeries.map(n => n === name ? nn : n); api().saveSettings(); }
+  if (st.libDone?.[name]) { st.libDone = { ...st.libDone, [nn]: true }; delete st.libDone[name]; api().saveSettings(); }
   for (const e of groups().series.get(name) || []) await api().updateEntry(e.id, { series: nn, title: e.title === titleOf(name, e.ep) ? titleOf(nn, e.ep) : e.title });
   cur = nn; api().refreshLib();
 }
@@ -820,6 +869,7 @@ async function importNew(series = null, files = null, opt = {}){
   const A = api(), { toast } = A;
   // 서재에서 작품·화 폴더를 열어 둔 채 파일을 넣으면 그 작품(그 화)으로
   if (!series && !opt.oneshot && cur) { series = cur; if (curEp && !opt.ep) { const e = groups().series.get(cur)?.find(x => x.id === curEp); if (e) opt = { ...opt, ep: e.ep }; } else opt = { ...opt, ctx: true }; }
+  if (blocked(series) || blocked(opt.direct?.into?.series) || blocked(opt.direct?.where === 'series' ? opt.direct.ser : '')) return;
   files ||= await NS._pickFiles();
   if (!files?.length) return;
   const bad = files.filter(f => /\.(rar|cbr|7z|cb7|tar|alz|egg)$/i.test(f.name));
@@ -989,6 +1039,7 @@ async function importNew(series = null, files = null, opt = {}){
       $('#lbGo', el).onclick = async () => {
         const { ser: s1, ep: e1, e: into, w } = target(), ser = s1 || base, ep = w !== 'series' ? '' : (e1 || nextEp(ser)), keep = order.filter(p => p.on);
         if (!keep.length) return;
+        if (w === 'series' && blocked(ser)) return;
         if (into && !canAppend(into)) return toast(L('이 화에는 이어 붙일 수 없습니다 (그림으로 만든 만화 화만 됩니다). 다른 화 이름을 쓰세요.', 'Pages can only be appended to comic episodes made from images. Use another episode name.'), 'err', 7000);
         const go = $('#lbGo', el); go.disabled = true; el.querySelectorAll('button, input').forEach(b => b.disabled = true);
         try {
@@ -1105,6 +1156,14 @@ body.lb-marqing{user-select:none;cursor:default}
 .lb-epc{position:relative;cursor:pointer}
 .lb-epc.done{border-color:var(--teal)}
 .lb-epc .lb-more{position:absolute;right:6px;top:6px;background:rgba(255,255,255,.85);height:24px;padding:0 7px}
+.lb-pgfin{border-color:var(--teal)!important}.lb-pgfin .lb-pi{position:relative}
+.lb-pgfb{position:absolute;right:5px;bottom:5px;padding:1px 6px;border-radius:8px;background:var(--teal);color:#fff;font-size:11px;font-weight:700;line-height:17px}
+.lb-finb{position:absolute;right:6px;bottom:6px;padding:1px 7px;border-radius:9px;background:rgba(20,24,30,.78);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em;line-height:18px}
+.lb-finb-in{position:static;display:inline-block;background:var(--teal)}
+.lb-fin{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;padding:3px 10px;border:1px solid var(--line,#ccc);border-radius:8px;cursor:pointer;user-select:none}
+.lb-fin.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.lb-fin input{margin:0;accent-color:#fff}
+.lb-finnote{margin:14px 0;padding:10px 14px;border-radius:10px;border:1px dashed var(--teal);color:var(--teal);font-size:13px;font-weight:600}
 .lb-done{position:absolute;right:7px;bottom:6px;width:22px;height:22px;border-radius:50%;background:var(--teal);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
 .lb-dim{color:var(--ink3);font-size:13px}
 .lb-pgs-v{max-height:none;overflow:visible}
@@ -1141,6 +1200,7 @@ const st = document.createElement('style'); st.textContent = css; document.head.
 async function dropFiles(files, target){
   const t = target?.closest?.('[data-drop]'), lib = api().state().lib || [];
   const k = t?.dataset.drop;
+  if (blocked(finSer(t)) || (!k && blocked(cur || entry(curEp)?.series))) return;
   if (k === 'ep') { const into = lib.find(x => x.id === t.dataset.id); if (into) return importNew(null, files, { direct: { into } }); }
   if (k === 'series' || k === 'newep') return importNew(t.dataset.s, files, { direct: { where: 'series', ser: t.dataset.s } });
   if (k === 'short') return importNew(null, files, { direct: { where: 'short' } });
@@ -1164,7 +1224,7 @@ async function goFrom(to, s, id){
   go(to, s);
 }
 function showEp(id){ const e = entry(id); if (!e) return; cur = e.series || null; curEp = id; refreshEp(); }
-NS.Lib = { go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
+NS.Lib = { setFinPages, go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
 // 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
 setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
 })();

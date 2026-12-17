@@ -194,6 +194,7 @@ function build(){
           <div class="sv-row2 sv-running"><span class="sv-run" id="svRun" hidden></span><button class="btn line" data-sv="stop" id="svStop" hidden>${L('번역 중지', 'Stop')}</button></div>
           <div class="sv-opts">
             <button class="btn ghost" data-sv="ocrPg" id="svOcrPg"></button>
+            <button class="btn ghost" data-sv="finPg" id="svFinPg"></button>
             <button class="btn ghost" data-sv="trashPg" id="svTrashPg" title="${L('이 쪽 그림을 화에서 빼서 서재 휴지통으로 옮깁니다 (말풍선·번역도 함께 보관, 되살리면 원래 자리로)', 'Move this page to the library trash (restorable)')}">🗑 ${L('이 쪽 빼기', 'Remove page')}</button>
             <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 텍스트로 보여 줍니다. 복사하거나 검색해 보세요. Esc로 끝', 'Drag over the page to read the text there, then copy or search it. Esc to stop')}">⬚ ${L('영역 글자 읽기', 'Read area text')}</button>
             <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
@@ -331,6 +332,9 @@ function syncOcrBtn(){
   const sc = scan(), d = sc?.done, undone = !!d && d[page - 1] === false;   // 그림만 넣은 쪽: 여기서 글자 인식
     b.hidden = !(isManga() && sc?.kind === 'img' && NS._ocrPages);
   { const t = $('#svTrashPg', el); if (t) t.hidden = !(isManga() && sc?.kind === 'img' && NS.Lib?.trashPages && (sc.files?.length || 0) > 1); } b.className = 'btn ' + (undone ? 'primary' : 'ghost');
+  { const f = $('#svFinPg', el); if (f) { const on = !!sc?.fin?.[page - 1]; f.hidden = !(isManga() && sc?.kind === 'img' && NS.Lib?.setFinPages); f.className = 'btn ' + (on ? 'primary' : 'ghost');
+      f.textContent = on ? L('✔ 끝낸 쪽', '✔ Finished') : L('☐ 끝냄 표시', '☐ Mark finished');
+      f.title = on ? L('이 쪽은 다 된 쪽으로 세고 있습니다. 누르면 표시를 풉니다.', 'Counted as finished. Click to unmark.') : L('다른 곳에서 이미 다 만든 쪽 등 — 누르면 번역 진행과 상관없이 다 된 쪽으로 셉니다', 'Count this page as finished regardless of translation progress'); } }
     b.textContent = undone ? L('🔍 이 쪽 글자 인식', '🔍 Recognize this page') : L('🔍 다시 인식', '🔍 Re-recognize');
     b.title = undone ? L('이 쪽은 아직 글자를 읽지 않았습니다. 누르면 이 쪽의 말풍선을 읽습니다.', 'This page has not been read yet.') : L('이 쪽의 말풍선을 다시 읽습니다 (번역이 있으면 묻습니다)', 'Read this page again');
 }
@@ -815,7 +819,16 @@ const HANDLES = () => ['n', 'e', 's', 'w'].map(h => `<i class="sv-rh sv-side s-$
 const ROTH = x => `<i class="sv-rot" style="transform:translateX(-50%) rotate(${x.ef?.rot || 0}deg)" title="${api.esc(L('끌어서 글상자 회전 · Shift 15°씩 · 두 번 누르면 0°', 'Drag to rotate the text box · Shift 15° steps · double-click for 0°'))}">◀<b>⟳</b>▶</i>`;
 function drawBoxes(){
   const layer = $('.sv-layer', el), sc = scan(); if (!layer || !sc) return;
-  if (editing) return;                                     // 글을 고치는 동안에는 다시 그리지 않는다
+  if (editing) {                                           // 글을 고치는 동안에는 다시 그리지 않는다 — 확대·축소만 글자 크기에 맞춰 준다
+    const E = editing, pw = layer.clientWidth || 800;
+    if (E.pw && Math.abs(E.pw - pw) > 0.5) {
+      const f = parseFloat(E.o.style.fontSize) || 0;
+      NS.Type?.applyCss(E.o, E.style, pw);
+      if (!E.style.z && f) E.o.style.fontSize = (f * pw / E.pw).toFixed(2) + 'px';
+      growToText?.(E.o);
+    }
+    E.pw = pw; return;
+  }
   layer.innerHTML = boxesHTML(page, sel);
   const pw = layer.clientWidth || 800;
   layer.querySelectorAll('.sv-ov').forEach(o => fitOv(o, pw));
@@ -1074,7 +1087,7 @@ function edPasteText(t, plain){
 function restyleEditing(style, fs){
   const E = editing; if (!E) return;
   const layer = $('.sv-layer', el), pw = layer.clientWidth || 800;
-  NS.Type.applyCss(E.o, style, pw);
+  NS.Type.applyCss(E.o, style, pw); E.pw = pw;
   if (!style.z) E.o.style.fontSize = fs || (pw * 0.028).toFixed(2) + 'px';
 }
 function finishEdit(ok){
@@ -1399,6 +1412,7 @@ function onClick(e){
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
   if (a === 'ocrPg') return NS._ocrPages?.(proj().id, [page]);
+  if (a === 'finPg') { const pg = page; return NS.Lib?.setFinPages?.(proj().id, [pg], !scan()?.fin?.[pg - 1]).then(() => syncOcrBtn()); }
   if (a === 'trashPg') return NS.Lib?.trashPages?.(proj().id, [page]);
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'export') return exportMenu(b);
@@ -1526,7 +1540,7 @@ function onKey(e){
   if (k === '+' || k === '=' || k === '-') { e.preventDefault(); zoomAt(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)); }
 }
 
-NS.Viewer = { init(){ api = NS._api(); }, show, hide, dropSrc: id => { if (srcFor === id || projId === id) { closeSrc(); projId = null; } NS._held.delete(id); }, reload: pg => { closeSrc(); projId = null; const ok = show(); if (ok && pg) goTo(pg); return ok; }, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
+NS.Viewer = { init(){ api = NS._api(); }, show, hide, dropSrc: id => { if (srcFor === id || projId === id) { closeSrc(); projId = null; } NS._held.delete(id); }, reload: pg => { closeSrc(); projId = null; const ok = show(); if (ok && pg) goTo(pg); return ok; }, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, syncFin: () => { if (open) syncOcrBtn(); }, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
 // 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
 NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();

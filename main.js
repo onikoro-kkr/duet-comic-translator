@@ -58,21 +58,29 @@ app.whenReady().then(() => {
 });
 
 // ---- 설치된 글꼴 목록 (렌더러의 queryLocalFonts 를 못 쓸 때) ----
-ipcMain.handle('list-fonts', async () => {
+// 레지스트리 + 글꼴 폴더 + 클립 스튜디오·Adobe 글꼴 폴더를 훑어서 글꼴 파일의 실제 이름을 읽는다
+let fontJob = null;
+ipcMain.handle('list-fonts', () => fontJob ||= (async () => {
   if (process.platform !== 'win32') return [];
   const { execFile } = require('child_process');
   const q = key => new Promise(res => execFile('reg', ['query', key], { windowsHide: true, maxBuffer: 8 << 20 }, (_e, out) => res(String(out || ''))));
-  const out = (await q('HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts')) + (await q('HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'));
-  const fams = new Set();
-  for (const line of out.split(/\r?\n/)) {
-    const m = /^\s{2,}(.+?)\s+REG_SZ\s/.exec(line); if (!m) continue;
-    for (let n of m[1].replace(/\s*\((TrueType|OpenType|All res)\)\s*$/i, '').split(/\s*&\s*/)) {
-      n = n.replace(/\s+(Bold|Italic|Light|Semilight|SemiBold|Semibold|Black|Regular|Oblique|Medium|Thin|ExtraLight|ExtraBold|Condensed)(\s+(Bold|Italic|Oblique))?$/i, '').trim();
-      if (n && !/\.(fon|fnt)$/i.test(n)) fams.add(n);
-    }
-  }
-  return [...fams];
-});
+  const win = process.env.WINDIR || 'C:\\Windows', la = process.env.LOCALAPPDATA || '', ad = process.env.APPDATA || '', home = app.getPath('home');
+  const sysDir = path.join(win, 'Fonts'), files = [];
+  for (const [key, base] of [['HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts', sysDir], ['HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts', path.join(la, 'Microsoft', 'Windows', 'Fonts')]])
+    for (const line of (await q(key)).split(/\r?\n/)) { const m = /\sREG_SZ\s+(.+?)\s*$/.exec(line); if (m) files.push(path.isAbsolute(m[1]) ? m[1] : path.join(base, m[1])); }
+  const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  const dirs = [
+    { dir: sysDir, depth: 0, sys: true },
+    { dir: path.join(la, 'Microsoft', 'Windows', 'Fonts'), depth: 0, sys: true },
+    ...[path.join(ad, 'CELSYSUserData'), path.join(ad, 'CELSYS'), path.join(home, 'Documents', 'CELSYS'), ...pf.map(p => path.join(p, 'CELSYS'))].map(dir => ({ dir, depth: 9, sys: false })),
+    { dir: path.join(ad, 'Adobe', 'CoreSync', 'plugins', 'livetype'), depth: 4, sys: false, any: true },
+  ];
+  const cf = path.join(app.getPath('userData'), 'font-cache.json');
+  let cache = {}; try { cache = JSON.parse(await fs.readFile(cf, 'utf8')); } catch {}
+  const r = await require('./fontscan').scan(dirs, files, cache);
+  fs.writeFile(cf, JSON.stringify(r.cache)).catch(() => {});
+  return r.fonts.map(f => ({ family: f.family, sys: f.sys, url: pathToFileURL(f.file).href }));
+})().finally(() => setTimeout(() => { fontJob = null; }, 60000)));
 
 // ---- 자동 업데이트 (GitHub Releases): update.js — 세 프로그램 공통 ----
 const RELEASES_URL = 'https://github.com/onikoro-kkr/duet-comic-translator/releases/latest';
@@ -238,13 +246,13 @@ async function readProject(p){
   return JSON.parse(raw.toString('utf8'));
 }
 function metaOf(p, file, stat){
-  const counts = [0, 0, 0, 0];
-  for (const x of p.segs || []) counts[x.st || 0]++;
-  const sc = p.scan || {};
+  const counts = [0, 0, 0, 0], sc = p.scan || {}, fin = sc.fin || [];
+  // ✔ 끝냄 표시한 쪽의 말풍선은 확정으로 센다 (그 쪽은 다 된 쪽)
+  for (const x of p.segs || []) { const pg = x.ln && sc.L?.[x.ln[0]]?.[0]; counts[pg && fin[pg - 1] ? 3 : (x.st || 0)]++; }
   // 만화 서재: 작품(series)·화(ep)·쪽 수·표지(첫 쪽 그림)·화 폴더
   return { id: p.id, title: p.title || path.basename(file, '.duet'), total: (p.segs || []).length, counts,
     modified: p.modified || stat.mtimeMs, srcLang: p.srcLang, tgtLang: p.tgtLang, path: file, name: path.basename(file),
-    series: p.series || '', ep: p.ep || '', oneshot: !!p.oneshot, epDir: p.epDir || '', mode: sc.mode || '', pages: sc.files ? sc.files.length : (sc.pages ? sc.pages[1] - sc.pages[0] + 1 : 0), cover: sc.files?.[0] || '', todo: (sc.done || []).filter(d => !d).length };
+    series: p.series || '', ep: p.ep || '', oneshot: !!p.oneshot, epDir: p.epDir || '', mode: sc.mode || '', pages: sc.files ? sc.files.length : (sc.pages ? sc.pages[1] - sc.pages[0] + 1 : 0), cover: sc.files?.[0] || '', todo: (sc.done || []).filter((d, i) => !d && !fin[i]).length, fin: fin.filter(Boolean).length };
 }
 ipcMain.handle('lib-default-dir', () => path.join(app.getPath('documents'), 'Duet Comic'));
 ipcMain.handle('lib-choose-dir', async (_e, current) => {
@@ -264,8 +272,8 @@ ipcMain.handle('lib-list', async (_e, dir) => {
     try {
       const st = await fs.stat(file);
       const c = cache[n];
-      const meta = c && c.v === 4 && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
-      next[n] = { v: 4, mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
+      const meta = c && c.v === 5 && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
+      next[n] = { v: 5, mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
     } catch { /* 손상된 파일은 건너뜀 */ }
   }
   fs.writeFile(path.join(dir, INDEX), JSON.stringify(next)).catch(() => {});

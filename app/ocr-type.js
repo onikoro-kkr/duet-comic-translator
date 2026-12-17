@@ -73,15 +73,31 @@ function applyCss(o, st, pageW){
 const FALLBACK = ['Malgun Gothic', '맑은 고딕', 'Gulim', 'Dotum', 'Batang', 'Gungsuh', 'NanumGothic', 'NanumMyeongjo', 'NanumBarunGothic', 'Noto Sans KR', 'Noto Serif KR', 'Arial', 'Arial Black', 'Comic Sans MS', 'Impact', 'Segoe UI', 'Times New Roman', 'Verdana', 'Georgia', 'Tahoma', 'Yu Gothic', 'Meiryo', 'MS Gothic'];
 const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 let fontsP = null;
+// 이름으로 그 글꼴이 실제로 잡히는지: 대체 글꼴 두 가지와 너비가 모두 같으면 없는 글꼴
+let mctx = null;
+function resolves(name){
+  mctx ||= document.createElement('canvas').getContext('2d');
+  const t = 'WMi가나힣あ字 0123', n = `"${String(name).replace(/["\\]/g, '')}"`;
+  return ['monospace', 'serif'].some(b => { mctx.font = `40px ${b}`; const w0 = mctx.measureText(t).width; mctx.font = `40px ${n}, ${b}`; return mctx.measureText(t).width !== w0; });
+}
 function fonts(){
   return fontsP ||= (async () => {
-    let fams = [];
-    try { if (window.queryLocalFonts) fams = (await window.queryLocalFonts()).map(f => f.family); } catch {}
-    if (!fams.length && api().Native?.listFonts) { try { fams = await api().Native.listFonts(); } catch {} }
+    let fams = [], local = new Set();
+    try { if (window.queryLocalFonts) for (const f of await window.queryLocalFonts()) { fams.push(f.family); local.add(f.family.toLowerCase()); } } catch {}
+    // 글꼴 파일을 직접 읽은 목록 (레지스트리·사용자 글꼴 폴더·클립 스튜디오·Adobe 글꼴까지)
+    let scanned = [];
+    if (api().Native?.listFonts) { try { scanned = await api().Native.listFonts(); } catch {} }
+    for (const f of scanned) {
+      const name = typeof f === 'string' ? f : f?.family; if (!name) continue;
+      fams.push(name);
+      // 이름만으로 안 잡히는 글꼴(다른 프로그램 폴더의 글꼴, 굵기별 이름 등)은 그 파일을 직접 이어 붙인다 — 쓸 때 읽힌다
+      if (f.url && !local.has(name.toLowerCase()) && !resolves(name)) { try { document.fonts.add(new FontFace(name, `url("${f.url}")`)); } catch {} }
+    }
     if (!fams.length) fams = FALLBACK.slice();
     return [...new Set(fams.filter(Boolean))].sort(coll.compare);
   })();
 }
+setTimeout(function warm(){ try { if (api()) fonts(); else setTimeout(warm, 1500); } catch { setTimeout(warm, 1500); } }, 1500);
 const favs = () => set().fontFav || [];
 const groups = () => set().fontGroups || [];
 function toggleFav(f){ const a = favs(); set().fontFav = a.includes(f) ? a.filter(x => x !== f) : [...a, f]; saveSettings(); }
@@ -419,5 +435,5 @@ function bindDef(root){
   prev();
 }
 
-NS.Type = { textHTML, pieces, runCss, sizeList, bumpZ, DEF, clean, def, cur, setCur, setDef, styleOf, same, family, applyCss, fonts, pickFont, bar, applyPreset, defHTML, bindDef, _menu: menu };
+NS.Type = { textHTML, pieces, runCss, sizeList, bumpZ, DEF, clean, def, cur, setCur, setDef, styleOf, same, family, applyCss, fonts, _fontsReset: () => { fontsP = null; }, pickFont, bar, applyPreset, defHTML, bindDef, _menu: menu };
 })();
