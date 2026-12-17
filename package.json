@@ -1,7 +1,7 @@
 {
   "name": "duet-comic-translator",
   "productName": "Duet Comic Translator",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "description": "스캔본·만화 글자 인식 + 원본 옆에서 AI 번역",
   "main": "main.js",
   "author": "Nyan Signal Studio",
@@ -24,6 +24,7 @@
       "update-notice.html",
       "update.js",
       "models.js",
+      "pdfimg.js",
       "app/**/*",
       "!app/vendor/manga/**"
     ],
@@ -59,6 +60,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "electron-updater": "^6.8.11",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {

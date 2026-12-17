@@ -260,6 +260,68 @@ async function pdfSource(buf){
   const { doc, task } = await openPdf(buf);
   return { kind: 'pdf', count: doc.numPages, doc, canvas: (n, { max = CFG.maxSide } = {}) => renderPage(doc, n, max), close: () => task.destroy() };
 }
+// PDF 안에 들어 있는 그림 꺼내기: 쪽을 다시 그려 자르지 않고, 들어 있는 그림 파일을 원래 해상도 그대로
+// JPEG는 원본 바이트 그대로(메인 프로세스), 그 밖의 형식은 pdf.js가 풀어 준 픽셀을 PNG로
+async function pdfImages(file, { viewerOnly = false } = {}){
+  const buf = await file.arrayBuffer(), base = file.name.replace(/\.[^.]+$/, '');
+  let r = null; if (!viewerOnly) try { r = await api.Native?.pdfImages?.(buf.slice(0)); } catch {}
+  let pdf = null;
+  const pdfjsImgs = async n => {                                 // 쪽 n 의 그림들 (그리는 순서대로)
+    pdf ||= await openPdf(buf.slice(0));
+    const OPS = (await api.loadPdfjs()).OPS, page = await pdf.doc.getPage(n), ops = await page.getOperatorList(), out = [];
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      const fn = ops.fnArray[i]; if (fn !== OPS.paintImageXObject && fn !== OPS.paintImageXObjectRepeat) continue;
+      const id = ops.argsArray[i][0]; if (typeof id !== 'string') continue;
+      const objs = id.startsWith('g_') ? page.commonObjs : page.objs;
+      const obj = await new Promise(res => { try { objs.get(id, res); } catch { res(null); } });
+      if (obj && obj.width && obj.height) out.push({ id, obj });
+    }
+    return out;
+  };
+  const toBlob = async obj => {
+    const c = document.createElement('canvas'); c.width = obj.width; c.height = obj.height;
+    const x = c.getContext('2d');
+    if (obj.bitmap) x.drawImage(obj.bitmap, 0, 0);
+    else if (obj.data) {
+      const im = x.createImageData(obj.width, obj.height), d = im.data, s = obj.data, n = obj.width * obj.height;
+      if (obj.kind === 3) d.set(s.subarray(0, n * 4));
+      else if (obj.kind === 2) for (let i = 0, j = 0; i < n; i++, j += 3) { d[i * 4] = s[j]; d[i * 4 + 1] = s[j + 1]; d[i * 4 + 2] = s[j + 2]; d[i * 4 + 3] = 255; }
+      else { const row = (obj.width + 7) >> 3; for (let y = 0; y < obj.height; y++) for (let xx = 0; xx < obj.width; xx++) { const v = (s[y * row + (xx >> 3)] >> (7 - (xx & 7))) & 1 ? 255 : 0, o = (y * obj.width + xx) * 4; d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; } }
+      x.putImageData(im, 0, 0);
+    } else return null;
+    const b = await new Promise(res => c.toBlob(res, 'image/png')); c.width = c.height = 0; return b;
+  };
+  const files = [], used = new Set(), name = (pg, k, ext) => `${base}-p${String(pg).padStart(3, '0')}${k ? '-' + (k + 1) : ''}.${ext}`;
+  let count = 0;
+  try {
+    if (r) {
+      count = r.pages;
+      const perPage = new Map();
+      for (const im of r.images) {
+        const k = (perPage.get(im.page) || 0); perPage.set(im.page, k + 1);
+        if (!im.fallback) { files.push(new File([im.data], name(im.page, k, im.ext), { type: im.ext === 'jpg' ? 'image/jpeg' : 'image/png' })); continue; }
+        const list = await pdfjsImgs(im.page).catch(() => []);
+        const hit = list.find(x => !used.has(im.page + x.id) && x.obj.width === im.w && x.obj.height === im.h) || list.find(x => !used.has(im.page + x.id));
+        if (!hit) continue; used.add(im.page + hit.id);
+        const b = await toBlob(hit.obj); if (b) files.push(new File([b], name(im.page, k, 'png'), { type: 'image/png' }));
+      }
+    } else {                                                     // 메인에서 못 읽은 PDF(암호 걸린 스트림 등): 전부 pdf.js로
+      pdf ||= await openPdf(buf.slice(0)); count = pdf.doc.numPages;
+      const seen = new Set();
+      for (let n = 1; n <= count; n++) {
+        let k = 0;
+        for (const { id, obj } of await pdfjsImgs(n)) {
+          if (obj.width < 64 || obj.height < 64 || (id.startsWith('g_') && seen.has(id))) continue; seen.add(id);
+          const b = await toBlob(obj); if (!b) continue;
+          const key = obj.width + 'x' + obj.height + ':' + b.size; if (seen.has(key)) continue; seen.add(key);   // 여러 쪽에 다시 쓰인 같은 그림은 한 번만
+          files.push(new File([b], name(n, k++, 'png'), { type: 'image/png' }));
+        }
+      }
+    }
+  } finally { pdf?.task.destroy(); }
+  const withImg = new Set(files.map(f => +/-p(\d+)/.exec(f.name)[1]));
+  return { files, pages: count, skipped: count - withImg.size };
+}
 // loaders: 쪽마다 그림(Blob)을 돌려주는 함수. 작은 그림은 min 까지 키우고 큰 그림은 max 까지 줄인다
 function imageSource(loaders){
   return { kind: 'img', count: loaders.length, close(){},
@@ -581,7 +643,7 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
-  _pickNew: pickNew, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
+  _pickNew: pickNew, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _pdfImages: pdfImages, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },

@@ -181,6 +181,7 @@ function pageGrid(el, e, n){
 }
 // 이름 바꾸기: 숫자를 넣으면 그 번호 자리로 옮기고 전체를 001, 002… 로 다시 매긴다 · 글자를 넣으면 그 파일 이름만 바꾼다
 async function renamePage(e, i, n){
+  try { await ownDir(e.id); } catch (er) { return api().toast(esc(er.message), 'err'); }
   const A = api(), p = await A.readEntry(e.id), f = p?.scan?.files?.[i]; if (!f) return;
   const name = f.split(/[\\/]/).pop(), ext = /\.[^.]+$/.exec(name)?.[0] || '';
   const v = (await A.promptBox(L(`쪽 이름 바꾸기 — 숫자(1~${n})를 넣으면 그 번호 자리로 옮기고 나머지 번호를 다시 매깁니다`, `Rename page — a number (1–${n}) moves it to that position and renumbers the rest`), name.replace(/\.[^.]+$/, '')))?.trim();
@@ -205,12 +206,13 @@ async function renamePage(e, i, n){
 // 쪽 순서 다시 짜기: o = 새 순서대로 늘어놓은 예전 쪽 번호(0부터). 빠진 쪽은 지운다.
 // 파일 이름은 001, 002…로 다시 매기고, 말풍선·글자 칸·그림 레이어·지운 그림 보관 열쇠도 함께 옮긴다
 async function rewritePages(id, o){
+  try { await ownDir(id); } catch (er) { return api().toast(esc(er.message), 'err'); }
   const A = api(), N = A.Native, p = await A.readEntry(id), sc = p?.scan;
   if (!sc || sc.kind !== 'img' || !N?.libRenameFiles) return A.toast(L('그림으로 만든 만화 화에서만 쪽 순서를 바꿀 수 있습니다.', 'Only comic episodes made from images can be reordered.'), 'err');
   const n0 = sc.files.length, neu = new Map(o.map((old, k) => [old, k]));   // 예전 쪽(0부터) → 새 쪽(0부터)
   const dropped = [...Array(n0).keys()].filter(k => !neu.has(k));
   try {
-    for (const k of dropped) await N.libTrash(sc.files[k]).catch(() => {});
+    for (const k of dropped) if (inLib(sc.files[k])) await N.libTrash(sc.files[k]).catch(() => {});
     const want = o.map((old, k) => String(k + 1).padStart(3, '0') + ((/\.[^.\\/]+$/.exec(sc.files[old])?.[0]) || '.png').toLowerCase());
     const out = await N.libRenameFiles(o.map((old, k) => [sc.files[old], want[k]]));
     const files = out;
@@ -400,12 +402,12 @@ async function toNone(id){
 async function mergeEp(srcId, dstId){
   const A = api(), N = A.Native, se = entry(srcId), de = entry(dstId);
   if (!se || !de || !N) return;
-  const a = await A.readEntry(srcId), b = await A.readEntry(dstId);
-  const dir = dirOf(de);
-  if (a?.scan?.mode !== 'manga' || a.scan.kind !== 'img' || b?.scan?.mode !== 'manga' || b.scan.kind !== 'img' || !dir) return A.toast(L('그림으로 만든 만화끼리만 이어 붙일 수 있습니다.', 'Only comics made from images can be merged.'), 'err');
+  const a = await A.readEntry(srcId); let b = await A.readEntry(dstId);
+  if (a?.scan?.mode !== 'manga' || a.scan.kind !== 'img' || b?.scan?.mode !== 'manga' || b.scan.kind !== 'img' || !A.settings.libraryDir) return A.toast(L('그림으로 만든 만화끼리만 이어 붙일 수 있습니다.', 'Only comics made from images can be merged.'), 'err');
   const off = b.scan.files.length, n = a.scan.files.length;
   const ok = await A.confirmBox(L('화에 이어 붙이기', 'Append to episode'), L(`“${esc(se.title)}”의 ${n}쪽을 <b>${esc(de.title)}</b> 뒤에 이어 붙일까요? (${String(off + 1).padStart(3, '0')}번부터)<br>번역과 꾸민 것도 함께 옮겨지고, “${esc(se.title)}”은(는) 하나로 합쳐져 목록에서 사라집니다.`, `Append the ${n} page(s) of “${esc(se.title)}” to <b>${esc(de.title)}</b> (from ${String(off + 1).padStart(3, '0')})? Its translations move too, and it disappears from the list.`), L('이어 붙이기', 'Append'));
   if (!ok) return;
+  let dir; try { dir = await ownDir(dstId); b = await A.readEntry(dstId); } catch (er) { return A.toast(esc(er.message), 'err'); }
   const nf = [];
   for (let k = 0; k < n; k++) {
     const r = await N.readPath(a.scan.files[k]);
@@ -441,7 +443,7 @@ async function removeEp(e){
   const ok = await api().confirmBox(L('화 삭제', 'Delete episode'), L(`“${esc(e.title)}”의 번역 기록${e.epDir ? '과 쪽 그림 폴더' : ''}를 휴지통으로 옮길까요?`, `Move “${esc(e.title)}”${e.epDir ? ' and its page folder' : ''} to the trash?`), L('삭제', 'Delete'), true);
   if (!ok) return;
   await api().removeEntry(e.id);
-  if (e.epDir && api().Native) await api().Native.libTrash(e.epDir).catch(() => {});
+  if (e.epDir && inLib(e.epDir) && api().Native) await api().Native.libTrash(e.epDir).catch(() => {});
   api().toast(L('삭제했습니다. 휴지통에서 되살릴 수 있습니다.', 'Deleted. You can restore it from the trash.'), 'ok');
 }
 
@@ -475,9 +477,25 @@ async function unzipImages(file){
   return out;
 }
 const shortOf = title => groups().shorts.find(e => e.title === title) || null;
-const canAppend = e => e && e.mode === 'manga' && !!dirOf(e) && !!api().Native;
+const canAppend = e => e && e.mode === 'manga' && !!api().Native && !!api().settings.libraryDir;
+// 서재(저장 폴더) 안인가: 그 밖의 폴더(사용자가 가져온 원본 폴더)에는 절대 쓰거나 이름을 바꾸지 않는다
+const inLib = f => { const lib = api().settings.libraryDir; if (!lib || !f) return false; const n = x => x.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return n(f).startsWith(n(lib) + '/'); };
+// 이 화의 쪽 그림이 서재 안 자기 폴더에 있게 한다: 원본 폴더를 가리키던 예전 화는 서재 폴더로 001, 002…로 복사해 옮겨 쓴다 (원본은 그대로)
+async function ownDir(id){
+  const A = api(), N = A.Native, lib = A.settings.libraryDir, p = await A.readEntry(id), sc = p?.scan;
+  if (!sc || sc.kind !== 'img' || !N || !lib) throw new Error(L('저장 폴더가 없어 쪽을 정리할 수 없습니다.', 'No library folder.'));
+  if (p.epDir && inLib(p.epDir) && sc.files.every(f => inLib(f))) return p.epDir;
+  const dir = p.series ? await N.libEpDir(lib, p.series, p.ep || p.title) : p.oneshot ? await N.libEpDir(lib, L('단편', 'One-shots'), p.title) : await N.libEpDir(lib, L('미분류', 'Unsorted'), p.title);
+  const files = [];
+  for (let k = 0; k < sc.files.length; k++) {
+    const r = await N.readPath(sc.files[k]);
+    files.push(await N.libPutFile(dir, String(k + 1).padStart(3, '0') + ((/\.[^.\\/]+$/.exec(sc.files[k])?.[0]) || '.png').toLowerCase(), r.data));
+  }
+  NS.Viewer?.dropSrc?.(id);
+  await A.updateEntry(id, { epDir: dir, scan: { ...sc, files } });
+  return dir;
+}
 const epOf = (ser, ep) => (groups().series.get(ser) || []).find(e => (e.ep || '') === ep) || null;
-const dirOf = e => e?.epDir || (e?.cover ? e.cover.replace(/[\\/][^\\/]+$/, '') : '');
 
 // ---------- 새 화 가져오기 / 있는 화에 쪽 이어 붙이기 ----------
 // 그림·압축 파일: 원래 파일 이름 순서대로 1번부터 (‘넣은 순서’로 바꿀 수 있다) · 압축 파일: 안의 파일 이름 순서대로 1번부터 · PDF: 쪽 순서대로
@@ -491,7 +509,7 @@ async function importNew(series = null, files = null, opt = {}){
   const bad = files.filter(f => /\.(rar|cbr|7z|cb7|tar|alz|egg)$/i.test(f.name));
   if (bad.length) toast(L('RAR·7z 압축은 열 수 없습니다. ZIP(CBZ)으로 압축하거나 풀어서 그림을 넣어 주세요.', 'RAR/7z archives are not supported. Use ZIP (CBZ) or the images themselves.'), 'err', 7000);
   const pdfs = files.filter(NS._isPdf);
-  let imgs = [];
+  let imgs = [], fromPdf = null;
   try {
     for (const f of files) {                                    // 넣은 순서 그대로 (압축 파일은 그 자리에 안의 그림을 이름순으로)
       if (NS._isPdf(f)) continue;
@@ -501,26 +519,35 @@ async function importNew(series = null, files = null, opt = {}){
   } catch (e) { return toast(esc(e.message), 'err', 7000); }
   if (!pdfs.length && !imgs.length) return bad.length ? null : toast(L('PDF · 그림(JPG·PNG·WEBP 등) · ZIP(CBZ) 파일만 열 수 있습니다.', 'Only PDF, image or ZIP (CBZ) files can be opened.'), 'err');
   if (pdfs.length > 1 || (pdfs.length && imgs.length)) return toast(L('PDF는 한 번에 한 개만, 그림·압축 파일은 그것끼리만 고를 수 있습니다.', 'Choose a single PDF, or images/ZIPs only.'), 'err');
+  // PDF: 쪽을 잘라 그리지 않고 안에 들어 있는 그림을 원래 해상도 그대로 꺼낸다 (그림이 없는 PDF만 쪽을 그림으로)
+  if (pdfs.length) {
+    toast(L('PDF 안의 그림을 꺼내는 중…', 'Extracting images from the PDF…'), 'ok', 2500);
+    const ex = await NS._pdfImages?.(pdfs[0]).catch(() => null);
+    if (ex?.files.length) {
+      fromPdf = { name: pdfs[0].name, ...ex }; imgs = ex.files; pdfs.length = 0;
+      if (ex.skipped) toast(L(`새 그림이 없는 쪽 ${ex.skipped}개(글자만 있는 쪽, 앞 쪽과 같은 그림 등)는 건너뛰었습니다.`, `Skipped ${ex.skipped} page(s) with no images.`), 'ok', 6000);
+    } else toast(L('이 PDF에는 따로 들어 있는 그림이 없어 쪽을 그대로 그림으로 만듭니다.', 'This PDF has no embedded images, so each page is rendered as an image.'), 'ok', 6000);
+  }
   let src;
   try { src = pdfs.length ? await NS._pdfSource(await pdfs[0].arrayBuffer()) : NS._imageSource(imgs.map(f => async () => f)); }
   catch (e) { return toast(esc(e.message), 'err', 6000); }
-  const isPdf = !!pdfs.length, base = (pdfs[0] || files.find(isZip) || imgs[0]).name.replace(/\.[^.]+$/, '');
+  const isPdf = !!pdfs.length, base = (fromPdf || pdfs[0] || files.find(isZip) || imgs[0]).name.replace(/\.[^.]+$/, '');
   const names = groups().list.map(([n]) => n);
   // 그림을 몇 장만 넣으면(한 장씩 끊어 넣기) 기본은 ‘분류 안 함’: 서재 밖에 두었다가 끌어서 작품·화 폴더에 넣는다
-  const few = !isPdf && !files.some(isZip) && imgs.length <= 3 && !opt.oneshot && !opt.newEp && !opt.ep;
+  const few = !isPdf && !fromPdf && !files.some(isZip) && imgs.length <= 3 && !opt.oneshot && !opt.newEp && !opt.ep;
   const where0 = opt.oneshot ? 'short' : few ? 'none' : 'series';
   const s0 = series || (names.includes(base) ? base : base.replace(/[\s_\-]*(第?\d+\s*(화|話|巻|권|ep\.?|vol\.?)?)$/i, '').trim() || base);
   const pages = Array.from({ length: src.count }, (_, i) => ({ n: i + 1, url: '', on: true, name: isPdf ? '' : imgs[i].name }));
   let order = pages.slice();                                    // 화면·번호 순서 (끌어서 바꿀 수 있다)
   // 그림을 한꺼번에 여러 장 넣으면 압축 파일처럼 원래 파일 이름 순서대로 1번부터 (‘넣은 순서’ 버튼으로 바꿀 수 있다)
-  if (!isPdf && !files.some(isZip)) order.sort((a, b) => nat.compare(a.name, b.name));
+  if (!isPdf && !fromPdf && !files.some(isZip)) order.sort((a, b) => nat.compare(a.name, b.name));
   const removed = [];
   let closed = false, epTouched = !!opt.ep, started = false;
   const defEp = ser => nextEp(ser);
   // 쪽 그림을 화 폴더에 001, 002… 로 저장
   const saveAll = async ({ w, ser, ep, into }, keep, tick) => {
     const N = A.Native, lib = A.settings.libraryDir;
-    const dir = into ? dirOf(into) : (N && lib ? (w === 'short' ? await N.libEpDir(lib, L('단편', 'One-shots'), ser) : w === 'none' ? await N.libEpDir(lib, L('미분류', 'Unsorted'), ser) : await N.libEpDir(lib, ser, ep)) : '');
+    const dir = into ? await ownDir(into.id) : (N && lib ? (w === 'short' ? await N.libEpDir(lib, L('단편', 'One-shots'), ser) : w === 'none' ? await N.libEpDir(lib, L('미분류', 'Unsorted'), ser) : await N.libEpDir(lib, ser, ep)) : '');
     const s = into ? (into.pages || 0) : 0, out = [];
     for (let k = 0; k < keep.length; k++) {
       tick?.(L(`쪽 그림 저장 중… ${k + 1} / ${keep.length}`, `Saving pages… ${k + 1} / ${keep.length}`));

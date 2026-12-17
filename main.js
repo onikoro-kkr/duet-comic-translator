@@ -331,6 +331,8 @@ ipcMain.handle('lib-rename-files', async (_e, pairs) => {
   for (const [t, b] of tmp) await fs.rename(t, b);
   return list.map(x => x[1]);
 });
+// PDF 안의 그림 꺼내기 (쪽을 다시 그리지 않고 들어 있는 그림 그대로)
+ipcMain.handle('pdf-images', async (_e, data) => { try { return await require('./pdfimg').extract(Buffer.from(data)); } catch { return null; } });
 ipcMain.handle('lib-trash', async (_e, p) => { if (fss.existsSync(p)) await shell.trashItem(p); return true; });
 ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));
 
