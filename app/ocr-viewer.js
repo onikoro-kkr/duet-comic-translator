@@ -1506,7 +1506,7 @@ function onKey(e){
   if (k === '+' || k === '=' || k === '-') { e.preventDefault(); zoomAt(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)); }
 }
 
-NS.Viewer = { init(){ api = NS._api(); }, show, hide, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
+NS.Viewer = { init(){ api = NS._api(); }, show, hide, reload: pg => { closeSrc(); projId = null; const ok = show(); if (ok && pg) goTo(pg); return ok; }, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
 // 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
 NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();

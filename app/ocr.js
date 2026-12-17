@@ -298,7 +298,7 @@ async function sourceOf(p){
 function pickFiles(multiple = true){
   return new Promise(res => {
     const inp = document.createElement('input');
-    inp.type = 'file'; inp.multiple = multiple; inp.accept = '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.avif,application/pdf,image/*'; inp.style.display = 'none';
+    inp.type = 'file'; inp.multiple = multiple; inp.accept = '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.avif,.zip,.cbz,application/pdf,image/*'; inp.style.display = 'none';
     inp.addEventListener('change', () => { res([...inp.files]); inp.remove(); });
     inp.addEventListener('cancel', () => { res([]); inp.remove(); });
     document.body.appendChild(inp); inp.click();
@@ -445,6 +445,35 @@ async function pickNew(files = null, pre = {}){
   obs.observe(document.body, { childList: true });
 }
 
+// 만화 서재: 있는 화 뒤에 쪽(그림) 이어 붙이기 — 그 화의 언어·읽는 순서 그대로 새 쪽만 읽어 덧붙인다
+async function appendPages(id, files){
+  await api.openLib(id);
+  const p = api.state().proj;
+  if (p?.id !== id) return;
+  const sc = p.scan;
+  if (sc?.mode !== 'manga' || sc.kind !== 'img') { api.toast(L('그림으로 만든 만화 화에만 쪽을 이어 붙일 수 있습니다.', 'Pages can only be appended to comic episodes made from images.'), 'err'); return; }
+  const src = imageSource(files.map(f => async () => f));
+  run(files, 'img', src, { mode: 'manga', title: p.title, lang: p.srcLang, tgt: p.tgtLang, rtl: !!sc.rtl, pages: files.map((_, i) => i + 1), appendTo: id });
+}
+function mergeInto(o, files, r){
+  const { toast, fmt } = api, p = api.state().proj;
+  if (p?.id !== o.appendTo) { toast(L('이어 붙일 화가 열려 있지 않습니다.', 'The episode is no longer open.'), 'err'); return; }
+  const sc = p.scan, off = sc.files.length, L0 = sc.L.length, got = files.slice(0, r.done);
+  r.pages.forEach(pg => { pg.no += off; });
+  const res = NS.Manga.toProject(r.pages);
+  sc.L.push(...res.lines);
+  const rid = () => Math.random().toString(36).slice(2, 10);
+  p.segs.push(...res.segs.map(x => ({ id: rid(), s: x.s, t: '', a: '', st: 0, g: 1, h: false, ln: [x.ln[0] + L0, x.ln[1] + L0] })));
+  sc.files = sc.files.concat(got.map(f => f.duetPath || api.Native?.pathForFile?.(f) || ''));
+  sc.names = (sc.names || []).concat(got.map(f => f.name));
+  sc.pages = [sc.pages?.[0] || 1, off + got.length];
+  if (held.has(p.id)) held.get(p.id).push(...got);
+  api.touch();
+  NS.Viewer?.reload ? NS.Viewer.reload(off + 1) : NS.Viewer?.show();   // 원본 목록이 늘었으니 다시 열고, 붙인 첫 쪽으로
+  const rng = got.length > 1 ? `${off + 1}~${off + got.length}` : `${off + 1}`;
+  toast(L(`${fmt(got.length)}쪽을 이어 붙였습니다 (${rng}쪽) · 말풍선 ${fmt(res.segs.length)}개`, `Appended ${fmt(got.length)} page(s) (${off + 1}–${off + got.length}) · ${fmt(res.segs.length)} bubbles`), 'ok', 6000);
+}
+
 async function run(files, kind, src, o){
   const { modal, toast, esc, fmt } = api;
   const signal = { cancelled: false, stop: false };
@@ -490,6 +519,7 @@ async function run(files, kind, src, o){
   finished = true; m.close();
   if (signal.cancelled) return;
 
+  if (o.appendTo) return mergeInto(o, files, r);
   res = manga ? NS.Manga.toProject(r.pages) : pagesToText(r.pages, { vertical: r.vertical, lang: o.lang, dropEdges: o.dropEdges, dropSmall: o.dropSmall });
   if (!res.text.trim()) { toast(manga ? L('글자를 찾지 못했습니다. 원문 언어가 맞는지 확인해 주세요.', 'No text was found. Check the source language.') : L('글자를 찾지 못했습니다. 원문 언어와 글 방향이 맞는지 확인해 주세요.', 'No text was found. Check the source language and text direction.'), 'err', 7000); return; }
 
@@ -540,7 +570,7 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
-  _pickNew: pickNew, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
+  _pickNew: pickNew, _appendPages: appendPages, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },

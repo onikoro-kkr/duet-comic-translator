@@ -1947,6 +1947,7 @@ async function handleFile(file, handle=null){
   } else if (/\.(pdf|jpe?g|png|webp|bmp|gif|avif)$/i.test(file.name) || file.type === 'application/pdf' || file.type.startsWith('image/')) {
     window.DuetOCR?.open([file]);
   } else if (/\.(txt|text|epub)$/i.test(file.name)) toast('소설 TXT는 <b>Duet 소설 번역</b>에서 여세요. 이 프로그램은 만화·스캔본(그림 · 스캔 PDF)용입니다.', 'err', 7000);
+  else if (/\.(zip|cbz)$/i.test(file.name) && window.DuetOCR?.Lib) window.DuetOCR.open([file]);
   else if (/\.(zip|cbz|rar|cbr|7z|cb7)$/i.test(file.name)) toast('압축된 만화는 압축을 풀어 그림 파일을 넣어 주세요. 그냥 보기만 하려면 <b>Duet 만화 리더</b>를 쓰세요.', 'err', 7000);
   else toast('스캔 PDF · 그림(JPG·PNG·WEBP 등) · .duet 파일만 열 수 있습니다.', 'err');
 }
@@ -3423,7 +3424,7 @@ window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
   const f = e.dataTransfer.files[0]; if (!f) return;
-  const scans = [...e.dataTransfer.files].filter(x => /\.(pdf|jpe?g|png|webp|bmp|gif|avif)$/i.test(x.name));
+  const scans = [...e.dataTransfer.files].filter(x => /\.(pdf|jpe?g|png|webp|bmp|gif|avif|zip|cbz)$/i.test(x.name));
   if (scans.length && window.DuetOCR) { window.DuetOCR.open(scans); return; }
   if (Native) { const p = Native.pathForFile(f); handleFile(f, p && /\.duet$/i.test(f.name) ? { path: p, name: f.name } : null); return; }
   const item = e.dataTransfer.items?.[0];

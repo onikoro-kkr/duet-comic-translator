@@ -160,7 +160,7 @@ const L = { duet: 'Duet 번역 프로젝트', open: '스캔 PDF · 그림 · Due
 ipcMain.on('set-labels', (_e, labels) => { for (const k of Object.keys(L)) if (typeof labels?.[k] === 'string') L[k] = labels[k]; });
 const FILTERS = {
   get duet(){ return [{ name: L.duet, extensions: ['duet'] }]; },
-  get open(){ return [{ name: L.open, extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif', 'duet'] }, { name: L.all, extensions: ['*'] }]; },
+  get open(){ return [{ name: L.open, extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'avif', 'zip', 'cbz', 'duet'] }, { name: L.all, extensions: ['*'] }]; },
   get txt(){ return [{ name: L.txt, extensions: ['txt'] }]; },
   get epub(){ return [{ name: L.epub, extensions: ['epub'] }]; },
   get png(){ return [{ name: L.png, extensions: ['png'] }]; },
