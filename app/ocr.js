@@ -515,6 +515,77 @@ function quickRun(files, pre = {}){
   run(imgs, 'img', src, { mode: 'manga', title: pre.title || imgs[0].name.replace(/\.[^.]+$/, ''), lang, tgt: api.settings.tgtLang, rtl: /^(ja|zh-Hant)$/.test(lang),
     pages: imgs.map((_, i) => i + 1), series: pre.series || '', ep: pre.ep || '', epDir: pre.epDir || '', oneshot: !!pre.oneshot });
 }
+// ---------- 서재: 그림만 넣기 (글자 인식은 나중에 화 안에서 쪽을 골라) ----------
+// 이미 번역된 그림을 넣는 경우도 있으므로 넣을 때는 읽지 않는다. scan.done[쪽] = 글자 인식을 했는가
+async function addOnly(files, pre = {}){
+  const lang = TESS_LANG[api.settings.srcLang] ? api.settings.srcLang : 'ja';
+  const paths = files.map(f => f.duetPath || api.Native?.pathForFile?.(f) || '');
+  const scan = { v: 2, mode: 'manga', kind: 'img', name: files[0].name, vertical: false, rtl: /^(ja|zh-Hant)$/.test(lang), pages: [1, files.length], L: [],
+    files: paths, names: files.map(f => f.name), tok: paths.map(() => NS._tok()), done: files.map(() => false) };
+  let p;
+  try {
+    p = await api.createProject({ title: pre.title || files[0].name.replace(/\.[^.]+$/, ''), text: '', srcLang: lang, tgtLang: api.settings.tgtLang, sourceName: files[0].name }, proj => {
+      proj.repairV = 1; proj.scan = scan; proj.segs = [];
+      if (pre.series) { proj.series = pre.series; proj.ep = pre.ep; }
+      if (pre.oneshot) proj.oneshot = true;
+      if (pre.epDir) proj.epDir = pre.epDir;
+      held.set(proj.id, files);
+    });
+  } catch (e) { api.toast(api.esc(e?.message || String(e)), 'err', 7000); return; }
+  await api.home();
+  NS.Lib?.showEp?.(p.id);
+  api.toast(L(`${files.length}쪽을 넣었습니다. 글자 인식은 쪽을 골라 ‘글자 인식’을 누르면 합니다.`, `Added ${files.length} page(s). Select pages and press “Recognize text” when you want.`), 'ok', 6000);
+  return p;
+}
+async function appendOnly(id, files){
+  const A = api, p = await A.readEntry(id), sc = p?.scan; if (!sc) return;
+  const n0 = sc.files.length;
+  const scan = { ...sc, files: sc.files.concat(files.map(f => f.duetPath || A.Native?.pathForFile?.(f) || '')), names: (sc.names || []).concat(files.map(f => f.name)),
+    pages: [1, n0 + files.length], ...(sc.tok ? { tok: sc.tok.concat(files.map(() => NS._tok())) } : {}), done: (sc.done || sc.files.map(() => true)).concat(files.map(() => false)) };
+  NS.Viewer?.dropSrc?.(id);
+  await A.updateEntry(id, { scan });
+  NS.Lib?.showEp?.(id);
+  A.toast(L(`${files.length}쪽을 ${String(n0 + 1).padStart(3, '0')}번부터 이어 넣었습니다.`, `Appended ${files.length} page(s).`), 'ok', 5000);
+}
+// 고른 쪽만 글자 인식 (다시 읽으면 그 쪽의 말풍선을 새로 읽은 것으로 바꾼다; 직접 만든 글상자는 그대로)
+async function ocrPages(id, pgs){
+  await api.openLib(id);
+  const p = api.state().proj; if (p?.id !== id) return;
+  const sc = p.scan; if (sc?.kind !== 'img') return api.toast(L('그림으로 만든 화에서만 됩니다.', 'Only for comics made from images.'), 'err');
+  pgs = [...new Set(pgs)].filter(pg => pg >= 1 && pg <= sc.files.length).sort((a, b) => a - b);
+  if (!pgs.length) return;
+  const pgOf = x => x.ln && sc.L[x.ln[0]]?.[0];
+  const tr = pgs.filter(pg => p.segs.some(x => !x.free && pgOf(x) === pg && (x.t || '').trim()));
+  if (tr.length && !await api.confirmBox(L('다시 글자 인식', 'Recognize again'), L(`${tr.map(n => String(n).padStart(3, '0')).join(', ')}쪽에는 번역한 말풍선이 있습니다. 다시 읽으면 그 쪽의 말풍선과 번역이 새로 읽은 것으로 바뀝니다. 계속할까요?`, `Pages ${tr.join(', ')} already have translations. Recognizing again replaces their bubbles. Continue?`), L('다시 읽기', 'Recognize'), true)) return;
+  const src = imageSource(pgs.map(pg => async () => new Blob([(await api.Native.readPath(sc.files[pg - 1])).data])));
+  run([], 'img', src, { mode: 'manga', title: p.title, lang: p.srcLang, tgt: p.tgtLang, rtl: !!sc.rtl, pages: pgs.map((_, i) => i + 1), ocrInto: { id, pgs } });
+}
+function replaceInto(o, r){
+  const { toast, fmt } = api, p = api.state().proj;
+  if (p?.id !== o.ocrInto.id) { toast(L('화가 열려 있지 않습니다.', 'The episode is no longer open.'), 'err'); return; }
+  const sc = p.scan, pgs = o.ocrInto.pgs.slice(0, r.done), redo = new Set(pgs);
+  r.pages.forEach(pg => { pg.no = o.ocrInto.pgs[pg.no - 1]; });
+  const res = NS.Manga.toProject(r.pages);
+  const keepSeg = x => !x.ln || x.free || !redo.has(sc.L[x.ln[0]]?.[0]);
+  const keepSegs = p.segs.filter(keepSeg), usedL = new Set();
+  keepSegs.forEach(x => { if (x.ln) for (let j = x.ln[0]; j <= x.ln[1]; j++) usedL.add(j); });
+  const all = [...sc.L.map((l, k) => ({ key: 'o' + k, l })).filter(x => !redo.has(x.l[0]) || usedL.has(+x.key.slice(1))), ...res.lines.map((l, k) => ({ key: 'n' + k, l }))];
+  all.sort((a, b) => a.l[0] - b.l[0]);
+  const idx = new Map(all.map((x, j) => [x.key, j]));
+  const rid = () => Math.random().toString(36).slice(2, 10);
+  const segs = [...keepSegs.map(x => x.ln ? { ...x, ln: [idx.get('o' + x.ln[0]), idx.get('o' + x.ln[1])] } : x),
+    ...res.segs.map(x => ({ id: rid(), s: x.s, t: '', a: '', st: 0, g: 1, h: false, ln: [idx.get('n' + x.ln[0]), idx.get('n' + x.ln[1])] }))];
+  sc.L = all.map(x => x.l);
+  const pageOf = x => x.ln ? sc.L[x.ln[0]][0] : 1e9;
+  segs.sort((a, b) => pageOf(a) - pageOf(b));
+  p.segs.splice(0, p.segs.length, ...segs);
+  sc.done = sc.done || sc.files.map(() => true);
+  pgs.forEach(pg => { sc.done[pg - 1] = true; });
+  api.touch(); api.render?.();
+  if (NS.Viewer?.isOpen?.()) NS.Viewer.reload(pgs[0]);
+  NS.Lib?.refreshEp?.();
+  toast(L(`${fmt(pgs.length)}쪽 글자 인식 · 말풍선 ${fmt(res.segs.length)}개`, `Recognized ${fmt(pgs.length)} page(s) · ${fmt(res.segs.length)} bubbles`), 'ok', 5000);
+}
 // 만화 서재: 있는 화 뒤에 쪽(그림) 이어 붙이기 — 그 화의 언어·읽는 순서 그대로 새 쪽만 읽어 덧붙인다
 async function appendPages(id, files){
   await api.openLib(id);
@@ -538,6 +609,7 @@ function mergeInto(o, files, r){
   sc.names = (sc.names || []).concat(got.map(f => f.name));
   sc.pages = [sc.pages?.[0] || 1, off + got.length];
   if (sc.tok) sc.tok = sc.tok.concat(got.map(() => NS._tok()));
+  if (sc.done) sc.done = sc.done.concat(got.map(() => true));
   if (held.has(p.id)) held.get(p.id).push(...got);
   api.touch();
   NS.Viewer?.reload ? NS.Viewer.reload(off + 1) : NS.Viewer?.show();   // 원본 목록이 늘었으니 다시 열고, 붙인 첫 쪽으로
@@ -590,6 +662,7 @@ async function run(files, kind, src, o){
   finished = true; m.close();
   if (signal.cancelled) return;
 
+  if (o.ocrInto) return replaceInto(o, r);
   if (o.appendTo) return mergeInto(o, files, r);
   res = manga ? NS.Manga.toProject(r.pages) : pagesToText(r.pages, { vertical: r.vertical, lang: o.lang, dropEdges: o.dropEdges, dropSmall: o.dropSmall });
   if (!res.text.trim()) { toast(manga ? L('글자를 찾지 못했습니다. 원문 언어가 맞는지 확인해 주세요.', 'No text was found. Check the source language.') : L('글자를 찾지 못했습니다. 원문 언어와 글 방향이 맞는지 확인해 주세요.', 'No text was found. Check the source language and text direction.'), 'err', 7000); return; }
@@ -643,7 +716,7 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
-  _pickNew: pickNew, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _pdfImages: pdfImages, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
+  _pickNew: pickNew, _addOnly: addOnly, _appendOnly: appendOnly, _ocrPages: ocrPages, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _pdfImages: pdfImages, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },

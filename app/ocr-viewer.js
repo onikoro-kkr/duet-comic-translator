@@ -192,6 +192,7 @@ function build(){
           </div>
           <div class="sv-row2 sv-running"><span class="sv-run" id="svRun" hidden></span><button class="btn line" data-sv="stop" id="svStop" hidden>${L('번역 중지', 'Stop')}</button></div>
           <div class="sv-opts">
+            <button class="btn ghost" data-sv="ocrPg" id="svOcrPg"></button>
             <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 텍스트로 보여 줍니다. 복사하거나 검색해 보세요. Esc로 끝', 'Drag over the page to read the text there, then copy or search it. Esc to stop')}">⬚ ${L('영역 글자 읽기', 'Read area text')}</button>
             <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
             <button class="btn ghost" data-sv="erase" id="svErase" title="${L('찾아낸 대사(말풍선 글자)를 지우기 모델로 자동으로 지우고 그 자리에 번역을 얹습니다. 끄면 흰 상자로 가립니다. 그림 위 배경 글자는 왼쪽 도구의 AI 지우개(J)로 직접 칠해 지우세요.', 'Automatically erase detected dialogue and place the translation there (off: cover with white boxes). Remove background lettering yourself with the AI eraser (J).')}">${L('대사 자동 지우기', 'Auto-erase dialogue')}</button>
@@ -322,6 +323,14 @@ async function pageCanvas(no){
 }
 
 // ---------- 그리기 ----------
+function syncOcrBtn(){
+  if (!el) return;
+  const b = $('#svOcrPg', el); if (!b) return;
+  const sc = scan(), d = sc?.done, undone = !!d && d[page - 1] === false;   // 그림만 넣은 쪽: 여기서 글자 인식
+    b.hidden = !(isManga() && sc?.kind === 'img' && NS._ocrPages); b.className = 'btn ' + (undone ? 'primary' : 'ghost');
+    b.textContent = undone ? L('🔍 이 쪽 글자 인식', '🔍 Recognize this page') : L('🔍 다시 인식', '🔍 Re-recognize');
+    b.title = undone ? L('이 쪽은 아직 글자를 읽지 않았습니다. 누르면 이 쪽의 말풍선을 읽습니다.', 'This page has not been read yet.') : L('이 쪽의 말풍선을 다시 읽습니다 (번역이 있으면 묻습니다)', 'Read this page again');
+}
 function layout(redraw){
   if (!el) return;
   $('.sv-left', el).style.width = Math.min(st.side, Math.round(innerWidth * 0.45)) + 'px';
@@ -332,7 +341,8 @@ function layout(redraw){
   $('#svOverlay', el).hidden = !isManga();
   $('#svTypeOff', el).hidden = !!st.overlay || !NS.Type;
   $('#svCompare', el).classList.toggle('on', compareOn()); $('#svRegion', el).hidden = !isManga();
-  $('#svRegion', el).classList.toggle('on', regionMode); el.classList.toggle('region', regionMode);
+  $('#svRegion', el).classList.toggle('on', regionMode);
+  syncOcrBtn(); el.classList.toggle('region', regionMode);
   $('#svErase', el).hidden = !isManga(); $('#svErase', el).classList.toggle('on', !!(st.erase && st.overlay));
   $('#svType', el).hidden = !(isManga() && st.overlay && NS.Type);
   $('#svPenWrap', el).hidden = !(tool === 'pen' || tool === 'erase' || tool === 'pick' || tool === 'heal');
@@ -359,7 +369,7 @@ let compareOverride = null, regionMode = false;
 const compareOn = () => compareOverride ?? !!api?.settings?.scanCompare;
 async function draw(){
   const my = ++seq, stage = $('#svStage', el), sc = scan(); if (!sc) return;
-  listKey = topKey = ''; syncTop(); syncList();
+  listKey = topKey = ''; syncTop(); syncList(); syncOcrBtn();
   let c;
   try { c = await pageCanvas(page); }
   catch (e) {
@@ -1380,6 +1390,7 @@ function onClick(e){
   if (a === 'in' || a === 'out') return zoomAt(st.zoom * (a === 'in' ? 1.2 : 1 / 1.2));
   if (a === 'overlay') { st.overlay = !st.overlay; save(); layout(true); return draw(); }
   if (a === 'region') { regionMode = !regionMode; return layout(); }
+  if (a === 'ocrPg') return NS._ocrPages?.(proj().id, [page]);
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'export') return exportMenu(b);
   if (a === 'erase') { st.erase = !st.erase; if (st.erase && !st.overlay) st.overlay = true; save(); layout(true); return draw(); }

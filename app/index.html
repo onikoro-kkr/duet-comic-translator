@@ -1768,7 +1768,7 @@ async function download(blob, name, kind='txt'){
 }
 
 // ---------- 번역 기록 라이브러리 (앱: 사용자가 고른 PC 폴더 / 브라우저: IndexedDB) ----------
-const projMeta = (p, extra={}) => { const c = [0,0,0,0]; p.segs.forEach(x => c[x.st]++); return { id:p.id, title:p.title, total:p.segs.length, counts:c, modified:p.modified || Date.now(), srcLang:p.srcLang, tgtLang:p.tgtLang, series:p.series || '', ep:p.ep || '', oneshot:!!p.oneshot, epDir:p.epDir || '', mode:p.scan?.mode || '', pages:p.scan?.files?.length || 0, cover:p.scan?.files?.[0] || '', ...extra }; };
+const projMeta = (p, extra={}) => { const c = [0,0,0,0]; p.segs.forEach(x => c[x.st]++); return { id:p.id, title:p.title, total:p.segs.length, counts:c, modified:p.modified || Date.now(), srcLang:p.srcLang, tgtLang:p.tgtLang, series:p.series || '', ep:p.ep || '', oneshot:!!p.oneshot, epDir:p.epDir || '', mode:p.scan?.mode || '', pages:p.scan?.files?.length || 0, cover:p.scan?.files?.[0] || '', todo:(p.scan?.done || []).filter(d => !d).length, ...extra }; };
 const projFileName = p => `${safeName(p.title)}__${String(p.id).replace(/[^a-z0-9]/gi, '').slice(0, 8)}.duet`;
 const Lib = {
   label(){ return Native ? (settings.libraryDir || T('(폴더 미설정)')) : T('이 브라우저의 저장소'); },
