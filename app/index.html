@@ -3419,8 +3419,15 @@ document.addEventListener('click', e => {
 
 // Drag & drop
 let dragDepth = 0;
-window.addEventListener('dragenter', e => { if (e.dataTransfer?.types?.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
-window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+// 앱 안에서 끄는 것(서재 카드·쪽 그림)은 바깥 파일이 아니다 — 파일 놓기 덮개를 띄우지 않는다
+let innerDrag = false;
+const endDrag = () => { dragDepth = 0; document.body.classList.remove('dragging'); };
+document.addEventListener('dragstart', () => { innerDrag = true; endDrag(); }, true);
+document.addEventListener('dragend', () => { innerDrag = false; endDrag(); }, true);
+window.addEventListener('drop', endDrag, true);                       // 서재가 놓기를 먼저 처리해도 덮개는 꼭 걷는다
+window.addEventListener('mousemove', () => { if (document.body.classList.contains('dragging')) endDrag(); });   // 끌기 중엔 mousemove가 오지 않는다: 남은 덮개 정리
+window.addEventListener('dragenter', e => { if (!innerDrag && e.dataTransfer?.types?.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) endDrag(); });
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');

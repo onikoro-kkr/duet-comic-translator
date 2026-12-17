@@ -67,7 +67,7 @@ function renderHome(el){
   else h += `<div class="lb-grid">${list.map(([name, eps]) => {
     const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
     return `<button class="lb-card" data-lb="series" data-s="${esc(name)}" data-drop="series">
-      <div class="lb-cv">${eps[0]?.cover ? `<img data-cover="${esc(eps[0].cover)}" alt="">` : ''}<span class="lb-fold">📁</span></div>
+      <div class="lb-cv">${eps[0]?.cover ? `<img data-cover="${esc(eps[0].cover)}" alt="" draggable="false">` : ''}<span class="lb-fold">📁</span></div>
       <div class="lb-t">${esc(name)}</div>
       <div class="lb-s">${!eps.length ? L('아직 화가 없습니다', 'No episodes yet') : up ? L(`${esc(eps[up - 1].ep || up + '화')}까지 완료`, `Done through ${esc(eps[up - 1].ep || up)}`) : L('번역 중', 'In progress')} · ${L('완료', 'Done')} ${nd} / ${eps.length}${L('화', ' eps')}</div>
       <div class="lb-pr">${bar(s.c, s.total)}<b>${p}%</b></div></button>`;
@@ -98,7 +98,7 @@ function renderSeries(el, name, eps){
     <div class="lb-grid">${eps.map(e => {
       const pe = pctOf(e.total, left(e)), done = isDone(e);
       return `<div class="lb-card lb-epc${done ? ' done' : ''}" data-id="${esc(e.id)}" data-lb="ep" role="button" tabindex="0" draggable="true" data-drag="${esc(e.id)}" data-drop="ep">
-        <div class="lb-cv">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="">` : ''}<span class="lb-fold">📁</span>${done ? `<span class="lb-done">✓</span>` : ''}</div>
+        <div class="lb-cv">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="" draggable="false">` : ''}<span class="lb-fold">📁</span>${done ? `<span class="lb-done">✓</span>` : ''}</div>
         <div class="lb-t">${esc(e.ep || e.title)}</div>
         <div class="lb-s">${e.pages || 0}${L('쪽', ' p')} · ${e.total}${L('개 말풍선', ' bubbles')}</div>
         <div class="lb-pr">${bar(e.counts, e.total)}<b>${pe}%</b></div>
@@ -130,7 +130,7 @@ async function renderEp(el, e){
   for (const x of p?.segs || []) { const pg = x.ln && L0[x.ln[0]]?.[0]; if (!pg) continue; const c = per.get(pg) || [0, 0]; c[0]++; if ((x.t || '').trim()) c[1]++; per.set(pg, c); }
   $('#lbPgv', el).innerHTML = files.length ? `<div class="lb-pgs lb-pgs-v">${files.map((f, i) => {
     const c = per.get(i + 1) || [0, 0], w = c[0] ? c[1] / c[0] * 100 : 100;
-    return `<button class="lb-pg" data-lb="openPg" data-pg="${i + 1}" draggable="true" title="${esc(L('클릭: 뷰어에서 열기 · 끌기: 순서 바꾸기 · 오른쪽 클릭: 이름·번호 바꾸기', 'Click: open · Drag: reorder · Right-click: rename / renumber'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt=""></div>
+    return `<button class="lb-pg" data-lb="openPg" data-pg="${i + 1}" draggable="true" title="${esc(L('클릭: 뷰어에서 열기 · 끌기: 순서 바꾸기 · 오른쪽 클릭: 이름·번호 바꾸기', 'Click: open · Drag: reorder · Right-click: rename / renumber'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false"></div>
       <span><b title="${esc(f.split(/[\\/]/).pop())}">${esc(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))}</b> <small>${c[0] ? L(`말풍선 ${c[0]} · 번역 ${c[1]}`, `${c[1]}/${c[0]}`) : L('말풍선 없음', 'no bubbles')}</small></span>
       <div class="lb-bar lb-pgbar"><span style="width:${w.toFixed(1)}%;background:${c[0] && c[1] < c[0] ? 'var(--amber)' : 'var(--teal)'}"></span></div></button>`;
   }).join('')}</div>` : `<div class="lb-empty">${L('쪽 그림이 없습니다.', 'No pages.')}</div>`;
@@ -184,8 +184,9 @@ async function renamePage(e, i, n){
   const name = f.split(/[\\/]/).pop(), ext = /\.[^.]+$/.exec(name)?.[0] || '';
   const v = (await A.promptBox(L(`쪽 이름 바꾸기 — 숫자(1~${n})를 넣으면 그 번호 자리로 옮기고 나머지 번호를 다시 매깁니다`, `Rename page — a number (1–${n}) moves it to that position and renumbers the rest`), name.replace(/\.[^.]+$/, '')))?.trim();
   if (!v || v === name.replace(/\.[^.]+$/, '')) return;
-  if (/^\d+$/.test(v)) {
-    const to = Math.max(1, Math.min(n, +v)) - 1, o = [...Array(n).keys()];
+  const num = v.normalize('NFKC').replace(/\s+/g, '');            // 전각 숫자(１９)도 번호로
+  if (/^\d+$/.test(num)) {
+    const to = Math.max(1, Math.min(n, +num)) - 1, o = [...Array(n).keys()];
     o.splice(i, 1); o.splice(to, 0, i);
     return rewritePages(e.id, o);
   }
@@ -234,7 +235,7 @@ const redrawEp = () => { if (homeEl && document.body.contains(homeEl)) renderHom
 function rowHTML(e){
   const p = pctOf(e.total, left(e)), done = isDone(e);
   return `<div class="lb-row${done ? ' done' : ''}" data-id="${esc(e.id)}" draggable="true" data-drag="${esc(e.id)}" title="${esc(L('끌어서 작품·화 폴더에 넣을 수 있습니다', 'Drag into a series or episode folder'))}">
-    <button class="lb-th" data-lb="open" title="${esc(L('열기', 'Open'))}">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="">` : '<span>📄</span>'}</button>
+    <button class="lb-th" data-lb="open" title="${esc(L('열기', 'Open'))}">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="" draggable="false">` : '<span>📄</span>'}</button>
     <button class="lb-info" data-lb="open"><div class="lb-t">${e.oneshot ? `<i class="lb-tag one">${L('단편', 'One-shot')}</i> ` : ''}${esc(e.series ? (e.ep || e.title) : e.title)}${done ? ` <i class="lb-ok">✓ ${L('완료', 'Done')}</i>` : ''}</div>
       <div class="lb-s">${e.pages ? `${e.pages}${L('쪽', ' p')} · ` : ''}${e.total}${L('개 말풍선', ' bubbles')} · ${esc(api().relTime ? api().relTime(e.modified) : '')}</div>
       <div class="lb-pr">${bar(e.counts, e.total)}<b>${p}%</b></div></button>
