@@ -161,10 +161,11 @@ async function setFinPages(id, pgs, on){
   const A = api(), p = await A.readEntry(id); if (!p?.scan?.files) return;
   const n = p.scan.files.length, fin = Array.from({ length: n }, (_, k) => !!p.scan.fin?.[k]);
   for (const pg of pgs) if (pg >= 1 && pg <= n) fin[pg - 1] = !!on;
-  await A.updateEntry(id, { scan: { ...p.scan, fin } });
-  if (A.state().proj?.id === id && A.state().proj.scan) A.state().proj.scan.fin = fin;
+  const isOpen = A.state().proj?.id === id && A.state().proj.scan;
+  if (isOpen) { A.state().proj.scan.fin = fin; A.touch(); }        // 열려 있는 화: 그 값만 바꾸고 저장 (전체를 다시 읽고 그리지 않는다)
+  else await A.updateEntry(id, { scan: { ...p.scan, fin } });
   A.toast(on ? L(`${pgs.length}쪽을 ✔ 끝냄으로 표시했습니다.`, `Marked ${pgs.length} page(s) finished.`) : L(`${pgs.length}쪽의 끝냄 표시를 풀었습니다.`, `Unmarked ${pgs.length} page(s).`), 'ok');
-  redrawEp(); NS.Viewer?.syncFin?.();
+  if (!NS.Viewer?.isOpen?.()) redrawEp(); NS.Viewer?.syncFin?.();
   return fin;
 }
 // ---------- 화 폴더 안 쪽 정리: 오른쪽 클릭 메뉴 · 끌어서 순서 바꾸기 ----------

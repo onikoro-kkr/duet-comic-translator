@@ -50,6 +50,7 @@ const textHTML = (t, rs) => {
   return `<span class="tp-txt"><span class="t2">${h(false)}</span><span class="t1">${h(true)}</span></span>`;
 };
 function applyCss(o, st, pageW){
+  if (st.f) ensureFont(st.f);
   o.style.fontFamily = family(st.f);
   o.style.fontWeight = st.b ? '700' : '400';
   o.style.writingMode = st.v ? 'vertical-rl' : '';
@@ -73,6 +74,18 @@ function applyCss(o, st, pageW){
 const FALLBACK = ['Malgun Gothic', '맑은 고딕', 'Gulim', 'Dotum', 'Batang', 'Gungsuh', 'NanumGothic', 'NanumMyeongjo', 'NanumBarunGothic', 'Noto Sans KR', 'Noto Serif KR', 'Arial', 'Arial Black', 'Comic Sans MS', 'Impact', 'Segoe UI', 'Times New Roman', 'Verdana', 'Georgia', 'Tahoma', 'Yu Gothic', 'Meiryo', 'MS Gothic'];
 const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 let fontsP = null;
+const localF = new Set(), fileOf = new Map(), fontOk = new Map(), pending = new Set();
+// 글꼴 하나를 실제로 쓸 때만: 이름으로 안 잡히면 그 파일 하나만 이어 붙인다
+function ensureFont(name){
+  if (!name || fontOk.has(name) || localF.has(String(name).toLowerCase())) return;
+  const fo = fileOf.get(name);
+  if (!fo) { if (!fontsP) { if (resolves(name)) { fontOk.set(name, true); return; } pending.add(name); fonts(); } return; }
+  if (resolves(name)) { fontOk.set(name, true); return; }
+  fontOk.set(name, false);
+  try { document.fonts.add(new FontFace(name, `url("${fo.url}")`)); } catch {}
+}
+// 목록에서 미리보기: 이 PC에 설치되어 이름으로 바로 그려지는 글꼴만 (파일로만 있는 글꼴은 골랐을 때 읽는다 — 수백 개를 한꺼번에 읽으면 멈춘다)
+const previewable = f => !fileOf.get(f) || fileOf.get(f).sys || fontOk.has(f);
 // 이름으로 그 글꼴이 실제로 잡히는지: 대체 글꼴 두 가지와 너비가 모두 같으면 없는 글꼴
 let mctx = null;
 function resolves(name){
@@ -82,22 +95,22 @@ function resolves(name){
 }
 function fonts(){
   return fontsP ||= (async () => {
-    let fams = [], local = new Set();
-    try { if (window.queryLocalFonts) for (const f of await window.queryLocalFonts()) { fams.push(f.family); local.add(f.family.toLowerCase()); } } catch {}
+    let fams = [];
+    try { if (window.queryLocalFonts) for (const f of await window.queryLocalFonts()) { fams.push(f.family); localF.add(f.family.toLowerCase()); } } catch {}
     // 글꼴 파일을 직접 읽은 목록 (레지스트리·사용자 글꼴 폴더·클립 스튜디오·Adobe 글꼴까지)
     let scanned = [];
     if (api().Native?.listFonts) { try { scanned = await api().Native.listFonts(); } catch {} }
     for (const f of scanned) {
       const name = typeof f === 'string' ? f : f?.family; if (!name) continue;
       fams.push(name);
-      // 이름만으로 안 잡히는 글꼴(다른 프로그램 폴더의 글꼴, 굵기별 이름 등)은 그 파일을 직접 이어 붙인다 — 쓸 때 읽힌다
-      if (f.url && !local.has(name.toLowerCase()) && !resolves(name)) { try { document.fonts.add(new FontFace(name, `url("${f.url}")`)); } catch {} }
+      // 이름만으로 안 잡힐 수도 있는 글꼴은 파일 위치만 적어 둔다 — 실제로 그 글꼴을 쓸 때 하나만 확인해서 이어 붙인다 (미리 다 재거나 읽지 않는다)
+      if (f.url && !localF.has(name.toLowerCase())) fileOf.set(name, { url: f.url, sys: !!f.sys });
     }
+    for (const n of pending) ensureFont(n); pending.clear();
     if (!fams.length) fams = FALLBACK.slice();
     return [...new Set(fams.filter(Boolean))].sort(coll.compare);
   })();
 }
-setTimeout(function warm(){ try { if (api()) fonts(); else setTimeout(warm, 1500); } catch { setTimeout(warm, 1500); } }, 1500);
 const favs = () => set().fontFav || [];
 const groups = () => set().fontGroups || [];
 function toggleFav(f){ const a = favs(); set().fontFav = a.includes(f) ? a.filter(x => x !== f) : [...a, f]; saveSettings(); }
@@ -204,7 +217,7 @@ async function pickFont(anchor, current, onPick){
   const all = await fonts();
   if (!document.body.contains(p)) return;
   if (tab !== 'all' && tab !== 'fav' && !groups()[+tab]) tab = 'all';
-  const row = f => `<div class="tp-row${f === current ? ' on' : ''}" data-f="${esc(f)}"><button class="tp-star${favs().includes(f) ? ' on' : ''}" title="${esc(L('즐겨찾기 (맨 위에 고정)', 'Favorite (pinned to the top)'))}">${favs().includes(f) ? '★' : '☆'}</button><span class="tp-name" style="font-family:${esc(family(f))}">${esc(f || L('앱 기본 글꼴', 'App default font'))}</span>${f ? `<button class="tp-more" title="${esc(L('묶음에 넣기·빼기', 'Add to / remove from groups'))}">⋯</button>` : ''}</div>`;
+  const row = f => `<div class="tp-row${f === current ? ' on' : ''}" data-f="${esc(f)}"><button class="tp-star${favs().includes(f) ? ' on' : ''}" title="${esc(L('즐겨찾기 (맨 위에 고정)', 'Favorite (pinned to the top)'))}">${favs().includes(f) ? '★' : '☆'}</button><span class="tp-name"${previewable(f) ? ` style="font-family:${esc(family(f))}"` : ` title="${esc(L('고르면 그 글꼴 파일을 읽어 씁니다', 'Loaded from its file when chosen'))}"`}>${esc(f || L('앱 기본 글꼴', 'App default font'))}</span>${f ? `<button class="tp-more" title="${esc(L('묶음에 넣기·빼기', 'Add to / remove from groups'))}">⋯</button>` : ''}</div>`;
   function draw(){
     tabs.innerHTML = `<button data-t="all" class="${tab === 'all' ? 'on' : ''}">${esc(L('전체', 'All'))}</button><button data-t="fav" class="${tab === 'fav' ? 'on' : ''}">★ ${esc(L('즐겨찾기', 'Favorites'))}</button>`
       + groups().map((g, k) => `<button data-t="${k}" class="${tab === String(k) ? 'on' : ''}" title="${esc(L('오른쪽 클릭: 이름 바꾸기·지우기', 'Right-click: rename or delete'))}">${esc(g.name)} <small>${g.fonts.length}</small></button>`).join('')

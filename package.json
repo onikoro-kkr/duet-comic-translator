@@ -1,7 +1,7 @@
 {
   "name": "duet-comic-translator",
   "productName": "Duet Comic Translator",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "description": "스캔본·만화 글자 인식 + 원본 옆에서 AI 번역",
   "main": "main.js",
   "author": "Nyan Signal Studio",
