@@ -3276,6 +3276,7 @@ window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, promptBox, es
   home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id), confirmBox, refreshLib: () => refreshLib(), libMenu: b => libMenu(b), relTime, langName,
   // 만화 서재: 번역 기록의 작품·화 이름 바꾸기 / 지우기
   updateEntry: async (id, patch) => { const e = S.lib.find(x => x.id === id); if (!e) return; if (S.proj?.id === id) { Object.assign(S.proj, patch); markDirty(); await persist(); } else { const pr = await Lib.read(e); Object.assign(pr, patch); await Lib.write(pr, e.path); } await refreshLib(); },
+  readEntry: async id => { const e = S.lib.find(x => x.id === id); if (!e) return null; return S.proj?.id === id ? S.proj : Lib.read(e); },
   removeEntry: async id => { const e = S.lib.find(x => x.id === id); if (!e) return; if (S.proj?.id === id) { if (S.running) stopTranslate(); S.proj = null; S.libPath = null; S.dirty = false; renderApp(); updateTitle(); } await Lib.remove(e); await refreshLib(); },
   createProject: async (o, extend) => { await flushSave(); if (S.running) stopTranslate(); const p = newProject(o); extend?.(p); loadProject(p); S.dirty = true; await persist(); return p; } });
 
