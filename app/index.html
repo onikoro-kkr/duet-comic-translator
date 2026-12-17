@@ -1766,7 +1766,7 @@ async function download(blob, name, kind='txt'){
 }
 
 // ---------- 번역 기록 라이브러리 (앱: 사용자가 고른 PC 폴더 / 브라우저: IndexedDB) ----------
-const projMeta = (p, extra={}) => { const c = [0,0,0,0]; p.segs.forEach(x => c[x.st]++); return { id:p.id, title:p.title, total:p.segs.length, counts:c, modified:p.modified || Date.now(), srcLang:p.srcLang, tgtLang:p.tgtLang, ...extra }; };
+const projMeta = (p, extra={}) => { const c = [0,0,0,0]; p.segs.forEach(x => c[x.st]++); return { id:p.id, title:p.title, total:p.segs.length, counts:c, modified:p.modified || Date.now(), srcLang:p.srcLang, tgtLang:p.tgtLang, series:p.series || '', ep:p.ep || '', epDir:p.epDir || '', mode:p.scan?.mode || '', pages:p.scan?.files?.length || 0, cover:p.scan?.files?.[0] || '', ...extra }; };
 const projFileName = p => `${safeName(p.title)}__${String(p.id).replace(/[^a-z0-9]/gi, '').slice(0, 8)}.duet`;
 const Lib = {
   label(){ return Native ? (settings.libraryDir || T('(폴더 미설정)')) : T('이 브라우저의 저장소'); },
@@ -3117,6 +3117,7 @@ function bindHome(){
 }
 function renderHomeRecent(){
   const el = $('#recentWrap'); if (!el) return;
+  if (window.DuetOCR?.Lib) return window.DuetOCR.Lib.renderHome(el);      // 만화 서재 (작품 → 화)
   const list = S.lib.slice(0, 6);
   if (!list.length) { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="recent-h"><span>${T('최근 작업')}</span><span style="font-weight:500">${fmt(S.lib.length)}${T('개 기록')}</span></div><div class="recent">${list.map(e => {
@@ -3271,7 +3272,10 @@ function showKeys(){
 // 추가 기능(스캔본·만화 뷰어 — app/ocr.js, ocr-manga.js, ocr-viewer.js)에 넘겨주는 앱 도구
 window.DuetOCR?.init({ updPill: () => updPillHTML(), modal, toast, promptBox, esc, fmt, loadPdfjs, pdfAsset: vendorURL, settings, saveSettings, LANGS, UI_LANG, Native, state: () => S, focusSeg, commit,
   undo: () => undo(), redo: () => redo(), hist: () => ({ u: H.undo.length, r: H.redo.length }), translate: idx => runTranslate(idx), manual: (scope, opt) => openManual(scope, opt), chooseTranslate: (idx, scope, opt) => chooseTranslate(idx, scope, opt), retranslate: idx => runTranslate(idx, T('재번역')), stop: () => stopTranslate(true), touch: () => { S.dirty = true; persist(); },
-  home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id),
+  home: () => goHome(), render: () => renderApp(), openLib: id => openLibEntry(id), confirmBox, refreshLib: () => refreshLib(), libMenu: b => libMenu(b), relTime, langName,
+  // 만화 서재: 번역 기록의 작품·화 이름 바꾸기 / 지우기
+  updateEntry: async (id, patch) => { const e = S.lib.find(x => x.id === id); if (!e) return; if (S.proj?.id === id) { Object.assign(S.proj, patch); markDirty(); await persist(); } else { const pr = await Lib.read(e); Object.assign(pr, patch); await Lib.write(pr, e.path); } await refreshLib(); },
+  removeEntry: async id => { const e = S.lib.find(x => x.id === id); if (!e) return; if (S.proj?.id === id) { if (S.running) stopTranslate(); S.proj = null; S.libPath = null; S.dirty = false; renderApp(); updateTitle(); } await Lib.remove(e); await refreshLib(); },
   createProject: async (o, extend) => { await flushSave(); if (S.running) stopTranslate(); const p = newProject(o); extend?.(p); loadProject(p); S.dirty = true; await persist(); return p; } });
 
 // ---------- Events ----------

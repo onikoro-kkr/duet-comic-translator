@@ -1111,12 +1111,12 @@ async function exportParts(pg){
 function exportMenu(btn){
   document.querySelector('#scanView .sv-menu')?.remove();
   const m = document.createElement('div'); m.className = 'sv-menu';
-  m.innerHTML = `<button data-x="one">${L('이 쪽을 PNG로 저장…', 'Save this page as PNG…')}</button><button data-x="all">${L('모든 쪽을 폴더에 PNG로 저장…', 'Save all pages to a folder…')}</button>`;
+  m.innerHTML = `<button data-x="one">${L('이 쪽을 PNG로 저장…', 'Save this page as PNG…')}</button><button data-x="all">${L('모든 쪽을 폴더에 PNG로 저장…', 'Save all pages to a folder…')}</button><button data-x="zip">${L('이 화 전체를 ZIP으로 저장… (쪽마다 PNG)', 'Save the whole episode as ZIP… (PNG pages)')}</button><button data-x="pdf">${L('이 화 전체를 PDF로 저장…', 'Save the whole episode as PDF…')}</button>`;
   el.append(m); const r = btn.getBoundingClientRect(); Object.assign(m.style, { left: Math.min(innerWidth - 240, r.left) + 'px', top: r.bottom + 4 + 'px' });
   const close = () => { m.remove(); removeEventListener('mousedown', out, true); };
   const out = ev => { if (!m.contains(ev.target)) close(); };
   addEventListener('mousedown', out, true);
-  m.onclick = ev => { const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return; close(); finishEdit(true); NS.Draw.exportPages(x === 'one' ? [page] : pages(), x === 'all'); };
+  m.onclick = ev => { const x = ev.target.closest('[data-x]')?.dataset.x; if (!x) return; close(); finishEdit(true); if (x === 'zip' || x === 'pdf') return NS.Draw.exportBundle(pages(), x); NS.Draw.exportPages(x === 'one' ? [page] : pages(), x === 'all'); };
 }
 const drawHooks = {
   api: () => api, scan, segs, proj, page: () => page, st: () => st, save,
@@ -1506,7 +1506,7 @@ function onKey(e){
   if (k === '+' || k === '=' || k === '-') { e.preventDefault(); zoomAt(st.zoom * (k === '-' ? 1 / 1.2 : 1.2)); }
 }
 
-NS.Viewer = { init(){ api = NS._api(); }, show, hide, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
+NS.Viewer = { init(){ api = NS._api(); }, show, hide, exportBundle: kind => { finishEdit(true); return NS.Draw.exportBundle(pages(), kind); }, isOpen: () => open, refreshType: () => { if (open) { drawBoxes(); typeBar?.render(); } }, _state: () => ({ page, sel, pages: pages() }) };
 // 설정 창에서 ‘원본 나란히 보기’를 바꾸면 열려 있는 뷰어에 바로 반영
 NS.refreshViewer = () => { compareOverride = null; if (open) { layout(true); draw(); } };
 })();

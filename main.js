@@ -164,6 +164,8 @@ const FILTERS = {
   get txt(){ return [{ name: L.txt, extensions: ['txt'] }]; },
   get epub(){ return [{ name: L.epub, extensions: ['epub'] }]; },
   get png(){ return [{ name: L.png, extensions: ['png'] }]; },
+  get zip(){ return [{ name: 'ZIP', extensions: ['zip', 'cbz'] }]; },
+  get pdf(){ return [{ name: 'PDF', extensions: ['pdf'] }]; },
 };
 async function readAsPayload(p){
   const buf = await fs.readFile(p);
@@ -238,8 +240,11 @@ async function readProject(p){
 function metaOf(p, file, stat){
   const counts = [0, 0, 0, 0];
   for (const x of p.segs || []) counts[x.st || 0]++;
+  const sc = p.scan || {};
+  // 만화 서재: 작품(series)·화(ep)·쪽 수·표지(첫 쪽 그림)·화 폴더
   return { id: p.id, title: p.title || path.basename(file, '.duet'), total: (p.segs || []).length, counts,
-    modified: p.modified || stat.mtimeMs, srcLang: p.srcLang, tgtLang: p.tgtLang, path: file, name: path.basename(file) };
+    modified: p.modified || stat.mtimeMs, srcLang: p.srcLang, tgtLang: p.tgtLang, path: file, name: path.basename(file),
+    series: p.series || '', ep: p.ep || '', epDir: p.epDir || '', mode: sc.mode || '', pages: sc.files ? sc.files.length : (sc.pages ? sc.pages[1] - sc.pages[0] + 1 : 0), cover: sc.files?.[0] || '' };
 }
 ipcMain.handle('lib-default-dir', () => path.join(app.getPath('documents'), 'Duet Comic'));
 ipcMain.handle('lib-choose-dir', async (_e, current) => {
@@ -259,8 +264,8 @@ ipcMain.handle('lib-list', async (_e, dir) => {
     try {
       const st = await fs.stat(file);
       const c = cache[n];
-      const meta = c && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
-      next[n] = { mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
+      const meta = c && c.v === 2 && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
+      next[n] = { v: 2, mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
     } catch { /* 손상된 파일은 건너뜀 */ }
   }
   fs.writeFile(path.join(dir, INDEX), JSON.stringify(next)).catch(() => {});
@@ -276,6 +281,24 @@ ipcMain.handle('lib-write', async (_e, dir, fileName, data, oldPath) => {
     await fs.unlink(oldPath).catch(() => {});
   }
   return { path: target, name: fileName };
+});
+// 만화 서재: 저장 폴더/작품/화 폴더를 만든다 (같은 이름이 있으면 ‘(2)’를 붙인다)
+const safeSeg = v => String(v || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 80) || '_';
+ipcMain.handle('lib-ep-dir', async (_e, base, series, ep) => {
+  if (!base) throw new Error('no library folder');
+  const root = path.join(base, safeSeg(series));
+  let dir = path.join(root, safeSeg(ep)), k = 2;
+  while (fss.existsSync(dir) && (await fs.readdir(dir)).length) dir = path.join(root, `${safeSeg(ep)} (${k++})`);
+  await fs.mkdir(dir, { recursive: true });
+  return dir;
+});
+// 화 폴더에 쪽 그림 하나 쓰기 (이름은 파일 이름만, 그림 확장자만)
+ipcMain.handle('lib-put-file', async (_e, dir, name, data) => {
+  const safe = path.basename(String(name));
+  if (!/\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(safe) || !dir) throw new Error('bad name');
+  const p = path.join(dir, safe);
+  await fs.writeFile(p, Buffer.from(data));
+  return p;
 });
 ipcMain.handle('lib-trash', async (_e, p) => { if (fss.existsSync(p)) await shell.trashItem(p); return true; });
 ipcMain.handle('open-folder', (_e, p) => shell.openPath(p));

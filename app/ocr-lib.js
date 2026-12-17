@@ -1,0 +1,364 @@
+/* =====================================================================
+   Duet 추가 기능 — 만화 서재 (작품 → 화 → 쪽 그림)
+   ---------------------------------------------------------------------
+   · 새 파일(PDF·그림)은 먼저 쪽을 모두 그림으로 꺼내 보여 주고, 필요 없는 쪽은 ✕로 바로 뺀다.
+     작품·화를 정하면 저장 폴더/작품/화/001.jpg… 로 쪽 그림을 저장하고 글자 인식으로 넘어간다.
+   · 첫 화면: 작품 폴더들 (몇 화까지 끝났는지, 전체 몇 %인지 진행 막대와 숫자)
+     작품을 누르면 화 목록 (화마다 진행 막대·%, 열기 · ZIP · PDF로 내려받기)
+   · 한 화를 통째로 ZIP(쪽마다 PNG) 또는 PDF로 내보내기 — 뷰어의 ‘내보내기’에도 있다
+   ===================================================================== */
+(() => {
+'use strict';
+const NS = window.DuetOCR; if (!NS) return;
+const api = () => NS._api();
+const L = (ko, en) => (api()?.UI_LANG || 'ko') === 'ko' ? ko : en;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => api().esc(String(s ?? ''));
+const nat = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+let cur = null;                                   // 지금 열어 본 작품 이름 (없으면 작품 목록)
+const thumbs = new Map();                         // 그림 경로 → 작은 그림 URL
+
+// ---------- 진행 ----------
+const left = e => e.counts?.[0] ?? e.total;
+const pctOf = (total, todo) => total ? Math.floor((total - todo) / total * 1000) / 10 : 0;
+const isDone = e => e.total > 0 && left(e) === 0;
+function bar(c, total){
+  const n = total || 1, w = k => (c[k] / n * 100).toFixed(2) + '%';
+  return `<div class="lb-bar" title="${esc(L(`확정 ${c[3]} · 수정 ${c[2]} · AI ${c[1]} · 미번역 ${c[0]}`, `Confirmed ${c[3]} · edited ${c[2]} · AI ${c[1]} · untranslated ${c[0]}`))}"><span style="width:${w(3)};background:var(--teal)"></span><span style="width:${w(2)};background:var(--blue)"></span><span style="width:${w(1)};background:var(--amber)"></span></div>`;
+}
+function sumOf(eps){
+  const c = [0, 0, 0, 0]; let total = 0;
+  for (const e of eps) { total += e.total; e.counts.forEach((v, k) => c[k] += v); }
+  return { c, total };
+}
+// 몇 화까지 끝났나: 앞에서부터 이어서 끝난 화
+function doneUpTo(eps){ let k = 0; while (k < eps.length && isDone(eps[k])) k++; return k; }
+function groups(){
+  const lib = api().state().lib || [], series = new Map(), others = [];
+  for (const e of lib) {
+    if (e.series) { if (!series.has(e.series)) series.set(e.series, []); series.get(e.series).push(e); }
+    else others.push(e);
+  }
+  for (const eps of series.values()) eps.sort((a, b) => nat.compare(a.ep || a.title, b.ep || b.title));
+  const list = [...series.entries()].sort((a, b) => Math.max(...b[1].map(e => e.modified || 0)) - Math.max(...a[1].map(e => e.modified || 0)));
+  return { series, list, others };
+}
+const nextEp = name => { const eps = groups().series.get(name) || []; let mx = 0; for (const e of eps) { const m = /(\d+)/.exec(e.ep || ''); if (m) mx = Math.max(mx, +m[1]); } return `${Math.max(mx, eps.length) + 1}${L('화', '')}` || '1'; };
+
+// ---------- 첫 화면 ----------
+function renderHome(el){
+  if (!el || !api()) return;
+  el.classList.add('lb');
+  const { series, list, others } = groups();
+  if (cur && !series.has(cur)) cur = null;
+  if (cur) return renderSeries(el, cur, series.get(cur));
+  let h = `<div class="recent-h"><span>${L('만화 서재', 'Comic library')}</span><span class="lb-hb"><span style="font-weight:500">${list.length}${L('개 작품', ' series')}</span>
+    <button class="btn line lb-sm" data-lb="import">＋ ${L('새 화 가져오기', 'Add an episode')}</button></span></div>`;
+  if (!list.length) h += `<div class="lb-empty">${L('PDF나 그림을 넣으면 작품 폴더 → 화 폴더로 정리됩니다. 위 상자에 끌어다 놓거나 ‘새 화 가져오기’를 누르세요.', 'Drop a PDF or images above (or press “Add an episode”); they are filed as series → episode folders.')}</div>`;
+  else h += `<div class="lb-grid">${list.map(([name, eps]) => {
+    const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
+    return `<button class="lb-card" data-lb="series" data-s="${esc(name)}">
+      <div class="lb-cv">${eps[0]?.cover ? `<img data-cover="${esc(eps[0].cover)}" alt="">` : ''}<span class="lb-fold">📁</span></div>
+      <div class="lb-t">${esc(name)}</div>
+      <div class="lb-s">${up ? L(`${esc(eps[up - 1].ep || up + '화')}까지 완료`, `Done through ${esc(eps[up - 1].ep || up)}`) : L('번역 중', 'In progress')} · ${L('완료', 'Done')} ${nd} / ${eps.length}${L('화', ' eps')}</div>
+      <div class="lb-pr">${bar(s.c, s.total)}<b>${p}%</b></div></button>`;
+  }).join('')}</div>`;
+  if (others.length) {
+    h += `<div class="recent-h"><span>${L('작품에 넣지 않은 작업', 'Not in a series')}</span><span style="font-weight:500">${others.length}${L('개', '')}</span></div>
+      <div class="lb-rows">${others.slice(0, 12).map(rowHTML).join('')}</div>`;
+  }
+  el.innerHTML = h;
+  bind(el); loadThumbs(el);
+}
+function renderSeries(el, name, eps){
+  const s = sumOf(eps), nd = eps.filter(isDone).length, up = doneUpTo(eps), p = pctOf(s.total, s.c[0]);
+  el.innerHTML = `<div class="lb-head">
+      <button class="btn ghost lb-sm" data-lb="back">← ${L('서재', 'Library')}</button>
+      <span class="lb-crumb">📁 <b>${esc(name)}</b></span>
+      <button class="btn ghost lb-sm" data-lb="renameSeries" title="${esc(L('작품 이름 바꾸기', 'Rename series'))}">✎</button>
+      <span style="flex:1"></span>
+      <button class="btn primary lb-sm" data-lb="import" data-s="${esc(name)}">＋ ${L('새 화 추가', 'Add episode')}</button></div>
+    <div class="lb-sum"><span>${up ? L(`<b>${esc(eps[up - 1].ep || up)}</b>까지 완료`, `Done through <b>${esc(eps[up - 1].ep || up)}</b>`) : L('아직 끝난 화가 없습니다', 'No finished episode yet')} · ${L('완료', 'Done')} <b>${nd}</b> / ${eps.length}${L('화', ' eps')} · ${L('전체', 'Total')} <b>${p}%</b></span>${bar(s.c, s.total)}</div>
+    <div class="lb-rows">${eps.map(rowHTML).join('')}</div>`;
+  bind(el); loadThumbs(el);
+}
+function rowHTML(e){
+  const p = pctOf(e.total, left(e)), done = isDone(e);
+  return `<div class="lb-row${done ? ' done' : ''}" data-id="${esc(e.id)}">
+    <button class="lb-th" data-lb="open" title="${esc(L('열기', 'Open'))}">${e.cover ? `<img data-cover="${esc(e.cover)}" alt="">` : '<span>📄</span>'}</button>
+    <button class="lb-info" data-lb="open"><div class="lb-t">${esc(e.series ? (e.ep || e.title) : e.title)}${done ? ` <i class="lb-ok">✓ ${L('완료', 'Done')}</i>` : ''}</div>
+      <div class="lb-s">${e.pages ? `${e.pages}${L('쪽', ' p')} · ` : ''}${e.total}${L('개 말풍선', ' bubbles')} · ${esc(api().relTime ? api().relTime(e.modified) : '')}</div>
+      <div class="lb-pr">${bar(e.counts, e.total)}<b>${p}%</b></div></button>
+    <div class="lb-acts">
+      <button class="btn line lb-sm" data-lb="open">${L('열기', 'Open')}</button>
+      <button class="btn line lb-sm" data-lb="zip" title="${esc(L('이 화를 ZIP(쪽마다 PNG)으로 저장', 'Save this episode as a ZIP of PNG pages'))}">ZIP</button>
+      <button class="btn line lb-sm" data-lb="pdf" title="${esc(L('이 화를 PDF 한 개로 저장', 'Save this episode as one PDF'))}">PDF</button>
+      <button class="btn ghost lb-sm" data-lb="more" title="${esc(L('더 보기', 'More'))}">⋯</button></div></div>`;
+}
+function bind(el){
+  if (el._lbBound) return; el._lbBound = true;
+  el.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-lb]'); if (!b || !el.contains(b)) return;
+    const k = b.dataset.lb, id = b.closest('[data-id]')?.dataset.id;
+    if (k === 'series') { cur = b.dataset.s; return renderHome(el); }
+    if (k === 'back') { cur = null; return renderHome(el); }
+    if (k === 'import') return importNew(b.dataset.s || null);
+    if (k === 'renameSeries') return renameSeries(cur);
+    if (k === 'open') return openEp(id);
+    if (k === 'zip' || k === 'pdf') return exportEp(id, k);
+    if (k === 'more') return moreMenu(b, id);
+  });
+}
+async function loadThumbs(el){
+  const N = api().Native;
+  for (const img of el.querySelectorAll('img[data-cover]')) {
+    const p = img.dataset.cover;
+    if (thumbs.has(p)) { if (thumbs.get(p)) { img.src = thumbs.get(p); img.classList.add('on'); } else img.remove(); continue; }
+    if (!N) continue;
+    try {
+      const r = await N.readPath(p), bm = await createImageBitmap(new Blob([r.data])), k = Math.min(1, 240 / Math.max(bm.width, bm.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
+      c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close();
+      const url = URL.createObjectURL(await new Promise(res => c.toBlob(res, 'image/jpeg', 0.8)));
+      thumbs.set(p, url);
+      el.querySelectorAll('img[data-cover]').forEach(i => { if (i.dataset.cover === p) { i.src = url; i.classList.add('on'); } });
+    } catch { el.querySelectorAll('img[data-cover]').forEach(i => { if (i.dataset.cover === p) i.remove(); }); }
+  }
+}
+
+// ---------- 화 열기 · 내보내기 · 메뉴 ----------
+async function openEp(id){
+  await api().openLib(id);
+  if (api().state().proj?.id === id && api().state().proj.scan?.L) NS.Viewer?.show();
+}
+async function exportEp(id, kind){
+  await openEp(id);
+  if (api().state().proj?.id !== id) return;
+  await new Promise(r => setTimeout(r, 300));
+  NS.Viewer?.exportBundle?.(kind);
+}
+function moreMenu(btn, id){
+  const e = (api().state().lib || []).find(x => x.id === id); if (!e) return;
+  const N = api().Native;
+  const items = [
+    ...(e.series ? [[L('화 이름 바꾸기', 'Rename episode'), () => renameEp(e)]] : []),
+    [e.series ? L('다른 작품으로 옮기기…', 'Move to another series…') : L('작품에 넣기…', 'Add to a series…'), () => moveEp(e)],
+    ...(N && (e.epDir || e.cover) ? [[L('쪽 그림 폴더 열기', 'Open the page folder'), () => N.openFolder(e.epDir || e.cover.replace(/[\\/][^\\/]+$/, ''))]] : []),
+    ...(N && e.path ? [[L('번역 기록 파일 위치 보기', 'Show the project file'), () => N.showInFolder(e.path)]] : []),
+    [L('삭제…', 'Delete…'), () => removeEp(e), true],
+  ];
+  popMenu(btn, items);
+}
+function popMenu(anchor, items){
+  document.querySelector('.lb-pop')?.remove();
+  const m = document.createElement('div'); m.className = 'pop lb-pop';
+  m.innerHTML = items.map(([label, , danger], k) => `<button data-k="${k}" class="${danger ? 'danger' : ''}">${esc(label)}</button>`).join('');
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
+  m.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; m.remove(); items[+b.dataset.k][1](); };
+  setTimeout(() => document.addEventListener('mousedown', function h(ev){ if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', h); } }), 0);
+}
+const titleOf = (series, ep) => `${series} ${ep}`.trim();
+async function renameEp(e){
+  const ep = await api().promptBox(L('화 이름 바꾸기', 'Rename episode'), e.ep || ''); if (!ep || ep === e.ep) return;
+  await api().updateEntry(e.id, { ep, title: titleOf(e.series, ep) });
+}
+async function moveEp(e){
+  const names = groups().list.map(([n]) => n);
+  const series = await api().promptBox(L(`작품 이름 (지금 있는 작품: ${names.join(', ') || '없음'})`, `Series name (existing: ${names.join(', ') || 'none'})`), e.series || names[0] || e.title);
+  if (!series || series === e.series) return;
+  const ep = e.ep || nextEp(series);
+  await api().updateEntry(e.id, { series, ep, title: titleOf(series, ep) });
+}
+async function renameSeries(name){
+  const nn = await api().promptBox(L('작품 이름 바꾸기', 'Rename series'), name); if (!nn || nn === name) return;
+  for (const e of groups().series.get(name) || []) await api().updateEntry(e.id, { series: nn, title: e.title === titleOf(name, e.ep) ? titleOf(nn, e.ep) : e.title });
+  cur = nn; api().refreshLib();
+}
+async function removeEp(e){
+  const ok = await api().confirmBox(L('화 삭제', 'Delete episode'), L(`“${esc(e.title)}”의 번역 기록${e.epDir ? '과 쪽 그림 폴더' : ''}를 휴지통으로 옮길까요?`, `Move “${esc(e.title)}”${e.epDir ? ' and its page folder' : ''} to the trash?`), L('삭제', 'Delete'), true);
+  if (!ok) return;
+  await api().removeEntry(e.id);
+  if (e.epDir && api().Native) await api().Native.libTrash(e.epDir).catch(() => {});
+  api().toast(L('삭제했습니다. 휴지통에서 되살릴 수 있습니다.', 'Deleted. You can restore it from the trash.'), 'ok');
+}
+
+// ---------- 새 화 가져오기: 쪽을 모두 그림으로 꺼내 고르기 ----------
+async function importNew(series = null, files = null){
+  const A = api(), { toast } = A;
+  files ||= await NS._pickFiles();
+  if (!files?.length) return;
+  const pdfs = files.filter(NS._isPdf), imgs = files.filter(f => !NS._isPdf(f) && (NS._IMG_EXT.test(f.name) || /^image\//.test(f.type))).sort((a, b) => nat.compare(a.name, b.name));
+  if (!pdfs.length && !imgs.length) return toast(L('PDF 파일이나 그림 파일(JPG·PNG·WEBP 등)만 열 수 있습니다.', 'Only PDF files or images can be opened.'), 'err');
+  if (pdfs.length > 1 || (pdfs.length && imgs.length)) return toast(L('PDF는 한 번에 한 개만, 그림은 그림끼리만 고를 수 있습니다.', 'Choose a single PDF, or images only.'), 'err');
+  let src;
+  try { src = pdfs.length ? await NS._pdfSource(await pdfs[0].arrayBuffer()) : NS._imageSource(imgs.map(f => async () => f)); }
+  catch (e) { return toast(esc(e.message), 'err', 6000); }
+  const isPdf = !!pdfs.length, base = (pdfs[0] || imgs[0]).name.replace(/\.[^.]+$/, '');
+  const names = groups().list.map(([n]) => n);
+  const s0 = series || (names.includes(base) ? base : base.replace(/[\s_\-]*(第?\d+\s*(화|話|巻|권|ep\.?|vol\.?)?)$/i, '').trim() || base);
+  const pages = Array.from({ length: src.count }, (_, i) => ({ n: i + 1, url: '', on: true }));
+  const removed = [];
+  let closed = false, epTouched = false, started = false;
+  const m = A.modal({
+    title: L('쪽 고르기', 'Choose pages'),
+    body: `<div class="lb-imp">
+      <div class="grid2">
+        <label class="fld"><span>${L('작품', 'Series')}</span><input class="inp" id="lbSer" list="lbSerList" value="${esc(s0)}"><datalist id="lbSerList">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+        <label class="fld"><span>${L('화', 'Episode')}</span><input class="inp" id="lbEp" value="${esc(nextEp(s0))}"></label>
+      </div>
+      <div class="lb-imp-bar"><span id="lbCnt"></span><span style="flex:1"></span>
+        <button class="btn ghost lb-sm" id="lbUndo" disabled title="${esc(L('마지막으로 뺀 쪽 되살리기 (Ctrl+Z)', 'Bring back the last removed page (Ctrl+Z)'))}">↺ ${L('되살리기', 'Undo')}</button>
+        <button class="btn ghost lb-sm" id="lbAll" disabled>${L('모두 되살리기', 'Restore all')}</button></div>
+      <div class="lb-pgs" id="lbPgs"></div>
+      <div class="note" style="margin-top:10px">${L('필요 없는 쪽(표지·광고·빈 쪽 등)은 ✕를 눌러 바로 빼세요. 남은 쪽은 저장 폴더의 <b>작품 / 화</b> 폴더에 그림으로 저장되고, 다음 단계에서 글자를 읽습니다.', 'Press ✕ on pages you don’t need (covers, ads, blanks). The rest are saved as images in <b>series / episode</b> folders, then read in the next step.')}</div></div>`,
+    foot: `<button class="btn line" data-close>${L('취소', 'Cancel')}</button><button class="btn primary" id="lbGo">${L('다음 — 글자 인식', 'Next — recognize text')}</button>`,
+    onMount: (el, close) => {
+      const grid = $('#lbPgs', el);
+      const draw = () => {
+        grid.innerHTML = pages.filter(p => p.on).map(p => `<div class="lb-pg" data-n="${p.n}"><div class="lb-pi">${p.url ? `<img src="${p.url}" alt="">` : '<i class="lb-spin"></i>'}</div><span>${p.n}</span><button class="lb-x" data-x="${p.n}" title="${esc(L('이 쪽 빼기', 'Remove this page'))}">✕</button></div>`).join('');
+        const on = pages.filter(p => p.on).length;
+        $('#lbCnt', el).innerHTML = L(`전체 ${pages.length}쪽 · <b>${on}쪽</b> 사용${removed.length ? ` · ${removed.length}쪽 뺌` : ''}`, `${pages.length} pages · <b>${on}</b> kept${removed.length ? ` · ${removed.length} removed` : ''}`);
+        $('#lbUndo', el).disabled = $('#lbAll', el).disabled = !removed.length;
+        $('#lbGo', el).disabled = !on;
+      };
+      draw();
+      grid.addEventListener('click', ev => { const x = ev.target.closest('[data-x]'); if (!x) return; const p = pages[+x.dataset.x - 1]; p.on = false; removed.push(p); draw(); });
+      const undo = () => { const p = removed.pop(); if (p) { p.on = true; draw(); } };
+      $('#lbUndo', el).onclick = undo;
+      $('#lbAll', el).onclick = () => { removed.splice(0).forEach(p => p.on = true); draw(); };
+      el.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) { ev.preventDefault(); undo(); } });
+      $('#lbSer', el).addEventListener('input', () => { if (!epTouched) $('#lbEp', el).value = nextEp($('#lbSer', el).value.trim()); });
+      $('#lbEp', el).addEventListener('input', () => { epTouched = true; });
+      // 작은 그림 만들기 (한 장씩)
+      (async () => {
+        for (const p of pages) {
+          if (closed) return;
+          try { const c = await src.canvas(p.n, { max: 260 }); p.url = c.toDataURL('image/jpeg', 0.8); c.width = c.height = 0; } catch { p.url = ''; }
+          const im = grid.querySelector(`.lb-pg[data-n="${p.n}"] .lb-pi`); if (im && p.url) im.innerHTML = `<img src="${p.url}" alt="">`;
+        }
+      })();
+      $('#lbGo', el).onclick = async () => {
+        const ser = $('#lbSer', el).value.trim() || base, ep = $('#lbEp', el).value.trim() || nextEp(ser), keep = pages.filter(p => p.on);
+        if (!keep.length) return;
+        const go = $('#lbGo', el); go.disabled = true; el.querySelectorAll('button, input').forEach(b => b.disabled = true);
+        try {
+          const N = A.Native, lib = A.settings.libraryDir;
+          const dir = N && lib ? await N.libEpDir(lib, ser, ep) : '';
+          const out = [];
+          for (let k = 0; k < keep.length; k++) {
+            go.textContent = L(`쪽 그림 저장 중… ${k + 1} / ${keep.length}`, `Saving pages… ${k + 1} / ${keep.length}`);
+            const p = keep[k], num = String(k + 1).padStart(3, '0');
+            let blob, name;
+            if (isPdf) { const c = await src.canvas(p.n, { max: 2600 }); blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); c.width = c.height = 0; name = num + '.jpg'; }
+            else { const f = imgs[p.n - 1]; blob = f; name = num + (/\.[^.]+$/.exec(f.name)?.[0] || '.png').toLowerCase(); }
+            const file = new File([blob], name, { type: blob.type });
+            if (dir) file.duetPath = await N.libPutFile(dir, name, await blob.arrayBuffer());
+            out.push(file);
+          }
+          started = true; close(); src.close();
+          NS._pickNew(out, { title: titleOf(ser, ep), series: ser, ep, epDir: dir });
+        } catch (e) { toast(L('쪽 그림을 저장하지 못했습니다: ', 'Could not save the pages: ') + esc(e.message), 'err', 8000); go.textContent = L('다음 — 글자 인식', 'Next — recognize text'); el.querySelectorAll('button, input').forEach(b => b.disabled = false); }
+      };
+    },
+  });
+  m.el?.classList?.add('lb-wide');
+  const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); closed = true; if (!started) src.close(); } });
+  obs.observe(document.body, { childList: true });
+}
+
+// ---------- ZIP · PDF 만들기 ----------
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+// files: [{ name, data: Uint8Array }] → 압축하지 않고 담은 ZIP (그림은 이미 압축돼 있다)
+function zip(files){
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)), dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate());
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dt, true); h.setUint16(12, dd, true); h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(h.buffer), nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(12, dt, true); c.setUint16(14, dd, true); c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + n;
+  }
+  const csz = cen.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
+  return concat([...parts, ...cen, new Uint8Array(e.buffer)]);
+}
+// pages: [{ jpeg: Uint8Array, w, h }] → 쪽마다 그림 한 장인 PDF (150dpi 기준 크기)
+function pdf(pages){
+  const enc = new TextEncoder(), out = [], xref = []; let off = 0;
+  const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; out.push(b); off += b.length; };
+  const obj = (id, body) => { xref[id] = off; put(`${id} 0 obj\n`); body(); put('\nendobj\n'); };
+  const n = pages.length, kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => put(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`));
+  pages.forEach((p, i) => {
+    const id = 3 + i * 3, W = +(p.w * 72 / 150).toFixed(2), H = +(p.h * 72 / 150).toFixed(2), cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(id, () => put(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${id + 1} 0 R >> >> /Contents ${id + 2} 0 R >>`));
+    obj(id + 1, () => { put(`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`); put(p.jpeg); put('\nendstream'); });
+    obj(id + 2, () => put(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+  });
+  const xo = off, cnt = 3 + n * 3;
+  put(`xref\n0 ${cnt}\n0000000000 65535 f \n` + Array.from({ length: cnt - 1 }, (_, i) => String(xref[i + 1]).padStart(10, '0') + ' 00000 n \n').join(''));
+  put(`trailer\n<< /Size ${cnt} /Root 1 0 R >>\nstartxref\n${xo}\n%%EOF\n`);
+  return concat(out);
+}
+function concat(arr){ const n = arr.reduce((a, b) => a + b.length, 0), u = new Uint8Array(n); let o = 0; for (const b of arr) { u.set(b, o); o += b.length; } return u; }
+
+const css = `
+#recentWrap.lb .lb-hb{display:flex;align-items:center;gap:10px}
+.lb-sm{height:28px;padding:0 10px;font-size:12px}
+.lb-empty{padding:18px;border:1px dashed var(--line2);border-radius:12px;color:var(--ink3);font-size:13px;text-align:center}
+.lb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.lb-card{display:flex;flex-direction:column;text-align:left;padding:10px;border-radius:13px;border:1px solid var(--line);background:var(--card);min-width:0;transition:border-color .15s,transform .15s,box-shadow .15s}
+.lb-card:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:var(--shadow)}
+.lb-cv{position:relative;aspect-ratio:3/4;border-radius:9px;background:var(--bg2);overflow:hidden;margin-bottom:8px;display:flex;align-items:center;justify-content:center}
+.lb-cv img{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}
+.lb-cv img.on{opacity:1}
+.lb-fold{position:absolute;left:7px;top:6px;font-size:20px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+.lb-t{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-s{font-size:11.5px;color:var(--ink3);margin:3px 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb-pr{display:flex;align-items:center;gap:8px}
+.lb-pr b{font-size:12px;min-width:42px;text-align:right;font-variant-numeric:tabular-nums}
+.lb-bar{flex:1;height:6px;border-radius:4px;background:var(--line2);overflow:hidden;display:flex}
+.lb-bar span{height:100%}
+.lb-head{display:flex;align-items:center;gap:8px;margin:34px 0 10px}
+.lb-crumb{font-size:15px}
+.lb-sum{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:10px;font-size:13px}
+.lb-sum .lb-bar{height:8px}
+.lb-rows{display:flex;flex-direction:column;gap:8px}
+.lb-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.lb-row.done{border-color:var(--teal)}
+.lb-th{flex:none;width:44px;height:58px;border-radius:6px;background:var(--bg2);overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0}
+.lb-th img{width:100%;height:100%;object-fit:cover;opacity:0}
+.lb-th img.on{opacity:1}
+.lb-info{flex:1;min-width:0;text-align:left;background:none;padding:0}
+.lb-info .lb-s{margin:2px 0 6px}
+.lb-ok{font-style:normal;font-size:11px;color:var(--teal);margin-left:4px}
+.lb-acts{display:flex;gap:4px;flex:none}
+.modal.lb-wide,.lb-wide .modal{width:min(980px,94vw)!important;max-width:none!important}
+.lb-imp-bar{display:flex;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px}
+.lb-pgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+.lb-pg{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11.5px;color:var(--ink3)}
+.lb-pi{width:100%;aspect-ratio:3/4;border-radius:7px;background:var(--bg2);border:1px solid var(--line);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.lb-pi img{width:100%;height:100%;object-fit:contain;background:#fff}
+.lb-x{position:absolute;right:4px;top:4px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:12px;line-height:24px;padding:0;opacity:.85}
+.lb-x:hover{background:var(--red);opacity:1}
+.lb-spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--accent);animation:lbspin .8s linear infinite}
+@keyframes lbspin{to{transform:rotate(360deg)}}
+`;
+const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+
+NS.Lib = { renderHome, importNew, zip, pdf, openEp, exportEp };
+// 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
+setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
+})();

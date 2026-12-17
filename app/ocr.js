@@ -342,6 +342,8 @@ async function scanProjects(lib){
 async function open(files = null){
   if (!api) return;
   const { modal, esc } = api;
+  // 만화 서재: 새 파일은 먼저 쪽을 고르고(필요 없는 쪽 ✕) 작품·화를 정한 뒤 글자 인식으로
+  if (NS.Lib && (files || !api.state().proj)) return NS.Lib.importNew(null, files);
   if (files) return pickNew(files);
   const cur = api.state().proj?.scan ? api.state().proj : null;
   const lib = api.state().lib || [], seen = await scanProjects(lib);
@@ -357,14 +359,14 @@ async function open(files = null){
         ${recent.map(r => `<button class="btn line" data-rec="${esc(r.id)}" style="width:100%;justify-content:space-between;margin-bottom:6px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.e.title)}</span><small style="color:var(--ink3);flex:none;margin-left:10px">${kind(r.mode)}</small></button>`).join('')}` : ''}`,
     foot: `<button class="btn line" data-close>${L('닫기', 'Close')}</button><button class="btn ${cur ? 'line' : 'primary'}" id="ocNew">${L('새 PDF·그림 파일 열기', 'Open a new PDF or images')}</button>`,
     onMount: (el, close) => {
-      $('#ocNew', el).onclick = () => { close(); pickNew(); };
+      $('#ocNew', el).onclick = () => { close(); NS.Lib ? NS.Lib.importNew() : pickNew(); };
       if (cur) $('#ocCur', el).onclick = () => { close(); NS.Viewer?.show(); };
       el.querySelectorAll('[data-rec]').forEach(b => b.onclick = async () => { close(); await api.openLib(b.dataset.rec); if (api.state().proj?.id === b.dataset.rec) NS.Viewer?.show(); });
     },
   });
 }
 
-async function pickNew(files = null){
+async function pickNew(files = null, pre = {}){
   const { modal, toast, esc, fmt } = api;
   files ||= await pickFiles();
   if (!files.length) return;
@@ -380,12 +382,12 @@ async function pickNew(files = null){
   } catch (e) { toast(esc(e.message), 'err', 6000); return; }
   const numPages = src.count;
 
-  const base = files[0].name.replace(/\.[^.]+$/, '');
+  const base = pre.title || files[0].name.replace(/\.[^.]+$/, '');
   const langs = api.LANGS.filter(([c]) => TESS_LANG[c]);
   const defLang = TESS_LANG[api.settings.srcLang] ? api.settings.srcLang : langs[0][0];
   const opt = (list, sel) => list.map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const hasManga = !!NS.Manga;
-  const mode0 = hasManga && (prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
+  const mode0 = hasManga && (pre.series ? 'manga' : prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
   let started = false;
   const m = modal({
     title: L('스캔본·만화 글자 인식', 'Scan & comic text recognition'),
@@ -432,7 +434,7 @@ async function pickNew(files = null){
         let from = clamp($('#ocFrom', el).value), to = clamp($('#ocTo', el).value);
         if (from > to) [from, to] = [to, from];
         const o = { mode: mode(), title: $('#ocTitle', el).value.trim() || base, lang: $('#ocLang', el).value, tgt: $('#ocTgt', el).value, direction: $('#ocDir', el).value, rtl: $('#ocRtl', el).value === '1',
-          dropEdges: $('#ocEdges', el).checked, dropSmall: $('#ocSmall', el).checked, pages: Array.from({ length: to - from + 1 }, (_, i) => from + i) };
+          dropEdges: $('#ocEdges', el).checked, dropSmall: $('#ocSmall', el).checked, pages: Array.from({ length: to - from + 1 }, (_, i) => from + i), series: pre.series || '', ep: pre.ep || '', epDir: pre.epDir || '' };
         setPrefs({ mode: o.mode });
         started = true; close(); run(files, kind, src, o);
       };
@@ -501,6 +503,7 @@ async function run(files, kind, src, o){
     p = await api.createProject({ title: o.title, text: res.text, srcLang: o.lang, tgtLang: o.tgt, sourceName: files[0].name }, proj => {
       proj.repairV = 1;            // 원본 앱의 ‘예전 PDF 기록 고치기’는 이 프로젝트에 해당하지 않는다
       proj.scan = scan;
+      if (o.series) { proj.series = o.series; proj.ep = o.ep; proj.epDir = o.epDir; }    // 만화 서재의 작품·화
       if (manga) proj.segs = res.segs.map(x => ({ s: x.s, t: '', a: '', st: 0, g: 1, h: false, ln: x.ln }));   // 말풍선 하나가 문장 하나
       else attachLines(proj, res);
       held.set(proj.id, files);
@@ -537,12 +540,13 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
+  _pickNew: pickNew, _pdfSource: pdfSource, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },
   _pagesToText: pagesToText,
   _cfg: CFG,
 };
-const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-type.js').then(() => loadExtra('ocr-draw.js')).then(() => loadExtra('ocr-fx.js')).then(() => loadExtra('ocr-viewer.js'))]);
+const ready = Promise.all([loadExtra('ocr-manga.js'), loadExtra('ocr-type.js').then(() => loadExtra('ocr-draw.js')).then(() => loadExtra('ocr-fx.js')).then(() => loadExtra('ocr-viewer.js')).then(() => loadExtra('ocr-lib.js'))]);
 NS._ready = ready;
 })();

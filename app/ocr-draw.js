@@ -508,6 +508,29 @@ async function compose(pg){
   }
   return out;
 }
+// 한 화 전체를 파일 하나로: ZIP(쪽마다 PNG) 또는 PDF(쪽마다 JPEG)
+async function exportBundle(list, kind){
+  const api = H.api(), N = api.Native, title = (H.proj().title || 'episode').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 80);
+  if (!N) return api.toast(L('내보내기는 설치한 앱에서만 됩니다.', 'Export is available in the desktop app.'));
+  if (!NS.Lib) return;
+  let done = 0; const items = [];
+  const tick = () => H.progress(L(`${kind.toUpperCase()} 만드는 중… ${done} / ${list.length}쪽`, `Building ${kind.toUpperCase()}… ${done} / ${list.length}`));
+  tick();
+  try {
+    for (const pg of list) {
+      const c = await compose(pg);
+      if (kind === 'zip') items.push({ name: `${String(done + 1).padStart(3, '0')}.png`, data: new Uint8Array(await (await pngOf(c)).arrayBuffer()) });
+      else items.push({ w: c.width, h: c.height, jpeg: new Uint8Array(await (await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('JPEG')), 'image/jpeg', 0.92))).arrayBuffer()) });
+      c.width = c.height = 0; done++; tick();
+    }
+    H.progress(L('파일로 묶는 중…', 'Packing…'));
+    const data = kind === 'zip' ? NS.Lib.zip(items) : NS.Lib.pdf(items);
+    H.progress();
+    const r = await N.saveFile({ suggestedName: `${title}.${kind}`, kind, data: data.buffer });
+    if (r) api.toast(L(`${done}쪽을 ${kind === 'zip' ? 'ZIP으' : 'PDF'}로 저장했습니다.`, `Saved ${done} page(s) as ${kind.toUpperCase()}.`), 'ok', 4000);
+  } catch (e) { api.toast(L('내보내지 못했습니다: ', 'Export failed: ') + esc(e.message), 'err', 6000); }
+  finally { H.progress(); }
+}
 const pngOf = c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG')), 'image/png'));
 async function exportPages(list, toFolder){
   const api = H.api(), N = api.Native, title = (H.proj().title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60);
@@ -581,7 +604,7 @@ document.head.appendChild(Object.assign(document.createElement('style'), { textC
 NS.Draw = {
   attach(h){ H = h; },
   attachPanel, attachBar, mount, refresh, renderPanel, renderBar, syncCanvases,
-  down, cursor, hideCursor, bumpSize, layersOf, textVisible, exportPages, compose, textOps, boxOps, paintText,
+  down, cursor, hideCursor, bumpSize, layersOf, textVisible, exportPages, exportBundle, compose, textOps, boxOps, paintText,
   hasLayers: pg => layersOf(pg).some(l => !l.t),
 };
 })();
