@@ -218,7 +218,7 @@ const epOf = (ser, ep) => (groups().series.get(ser) || []).find(e => (e.ep || ''
 const dirOf = e => e?.epDir || (e?.cover ? e.cover.replace(/[\\/][^\\/]+$/, '') : '');
 
 // ---------- 새 화 가져오기 / 있는 화에 쪽 이어 붙이기 ----------
-// 그림: 넣은 순서대로 1번부터 · 압축 파일: 안의 파일 이름 순서대로 1번부터 · PDF: 쪽 순서대로
+// 그림·압축 파일: 원래 파일 이름 순서대로 1번부터 (‘넣은 순서’로 바꿀 수 있다) · 압축 파일: 안의 파일 이름 순서대로 1번부터 · PDF: 쪽 순서대로
 // 이미 있는 화를 고르면 그 화 뒤에 이어 붙이고 번호도 이어서 매긴다 (한 장씩 넣을 때)
 async function importNew(series = null, files = null){
   const A = api(), { toast } = A;
@@ -245,6 +245,8 @@ async function importNew(series = null, files = null){
   const s0 = series || (names.includes(base) ? base : base.replace(/[\s_\-]*(第?\d+\s*(화|話|巻|권|ep\.?|vol\.?)?)$/i, '').trim() || base);
   const pages = Array.from({ length: src.count }, (_, i) => ({ n: i + 1, url: '', on: true, name: isPdf ? '' : imgs[i].name }));
   let order = pages.slice();                                    // 화면·번호 순서 (끌어서 바꿀 수 있다)
+  // 그림을 한꺼번에 여러 장 넣으면 압축 파일처럼 원래 파일 이름 순서대로 1번부터 (‘넣은 순서’ 버튼으로 바꿀 수 있다)
+  if (!isPdf && !files.some(isZip)) order.sort((a, b) => nat.compare(a.name, b.name));
   const removed = [];
   let closed = false, epTouched = false, started = false;
   const m = A.modal({
