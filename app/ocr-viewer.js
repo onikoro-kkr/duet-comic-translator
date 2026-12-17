@@ -321,7 +321,7 @@ async function pageCanvas(no){
   const sp = getSrc(), forId = srcFor, c = await (await sp).canvas(no, { max: VIEW_SIDE });
   if (srcFor !== forId) { c.width = c.height = 0; throw new Error('stale'); }
   cache.set(no, c);
-  while (cache.size > 4) { const [k, old] = cache.entries().next().value; if (old !== cur) old.width = old.height = 0; cache.delete(k); }
+  for (const [k, old] of cache) { if (cache.size <= 6) break; if (old === cur || old === c || old.isConnected) continue; old.width = old.height = 0; cache.delete(k); }
   return c;
 }
 
@@ -403,8 +403,8 @@ async function draw(){
   sizePage(); drawBoxes();
   showErased(my);
   // 다음 쪽을 미리 그려 둔다
-  const ps = pages(), nx = ps[ps.indexOf(page) + 1];
-  if (nx && !cache.has(nx)) setTimeout(() => { if (open && my === seq) pageCanvas(nx).catch(() => {}); }, 150);
+  const ps = pages(), at = ps.indexOf(page), nx = ps[at + 1], pv = ps[at - 1];
+  setTimeout(async () => { if (!open || my !== seq) return; await prefetch(nx, my); await prefetch(pv, my); }, 120);
 }
 // ---------- 원래 글자 지우기 ----------
 // 이 쪽 말풍선들의 상자 (그림 픽셀 좌표)와, 상자가 바뀌면(글 빼기 등) 다시 지우도록 쓰는 열쇠
@@ -434,7 +434,15 @@ function erasedToDisk(key, canvas){
 }
 function keepErased(key, out){
   erased.set(key, out);
-  while (erased.size > 6) { const [k, old] = erased.entries().next().value; if (old === out) break; old.width = old.height = 0; erased.delete(k); }
+  for (const [k, old] of erased) { if (erased.size <= 6) break; if (old === out || old.isConnected) continue; old.width = old.height = 0; erased.delete(k); }   // 화면에 떠 있는 것은 버리지 않는다
+}
+// 앞뒤 쪽을 미리: 그림을 풀어 두고, 글자를 지운 그림도 디스크에서 읽어 둔다 (쪽 넘김이 바로 되게)
+async function prefetch(no, my){
+  if (no == null) return;
+  try {
+    const c = await pageCanvas(no); if (!open || my !== seq) return;
+    if (st.overlay && st.erase && isManga()) { const { boxes, key } = pageBoxes(c, no); if (boxes.length && !erased.has(key)) { const ec = await erasedFromDisk(key); if (ec && !erased.has(key)) keepErased(key, ec); } }
+  } catch {}
 }
 const cleanShown = () => !!$('.sv-page canvas.erased', el);
 const eraseJobs = new Map();   // 지우는 중인 쪽 (같은 쪽을 두 번 지우지 않도록)
