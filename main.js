@@ -244,7 +244,7 @@ function metaOf(p, file, stat){
   // 만화 서재: 작품(series)·화(ep)·쪽 수·표지(첫 쪽 그림)·화 폴더
   return { id: p.id, title: p.title || path.basename(file, '.duet'), total: (p.segs || []).length, counts,
     modified: p.modified || stat.mtimeMs, srcLang: p.srcLang, tgtLang: p.tgtLang, path: file, name: path.basename(file),
-    series: p.series || '', ep: p.ep || '', epDir: p.epDir || '', mode: sc.mode || '', pages: sc.files ? sc.files.length : (sc.pages ? sc.pages[1] - sc.pages[0] + 1 : 0), cover: sc.files?.[0] || '' };
+    series: p.series || '', ep: p.ep || '', oneshot: !!p.oneshot, epDir: p.epDir || '', mode: sc.mode || '', pages: sc.files ? sc.files.length : (sc.pages ? sc.pages[1] - sc.pages[0] + 1 : 0), cover: sc.files?.[0] || '' };
 }
 ipcMain.handle('lib-default-dir', () => path.join(app.getPath('documents'), 'Duet Comic'));
 ipcMain.handle('lib-choose-dir', async (_e, current) => {
@@ -264,8 +264,8 @@ ipcMain.handle('lib-list', async (_e, dir) => {
     try {
       const st = await fs.stat(file);
       const c = cache[n];
-      const meta = c && c.v === 2 && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
-      next[n] = { v: 2, mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
+      const meta = c && c.v === 3 && c.mtime === st.mtimeMs && c.size === st.size ? { ...c.meta, path: file, name: n } : metaOf(await readProject(file), file, st);
+      next[n] = { v: 3, mtime: st.mtimeMs, size: st.size, meta }; out.push(meta);
     } catch { /* 손상된 파일은 건너뜀 */ }
   }
   fs.writeFile(path.join(dir, INDEX), JSON.stringify(next)).catch(() => {});

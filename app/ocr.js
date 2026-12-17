@@ -387,7 +387,7 @@ async function pickNew(files = null, pre = {}){
   const defLang = TESS_LANG[api.settings.srcLang] ? api.settings.srcLang : langs[0][0];
   const opt = (list, sel) => list.map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
   const hasManga = !!NS.Manga;
-  const mode0 = hasManga && (pre.series ? 'manga' : prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
+  const mode0 = hasManga && (pre.series || pre.oneshot ? 'manga' : prefs().mode || (kind === 'img' ? 'manga' : 'book')) === 'manga' ? 'manga' : 'book';
   let started = false;
   const m = modal({
     title: L('스캔본·만화 글자 인식', 'Scan & comic text recognition'),
@@ -434,7 +434,7 @@ async function pickNew(files = null, pre = {}){
         let from = clamp($('#ocFrom', el).value), to = clamp($('#ocTo', el).value);
         if (from > to) [from, to] = [to, from];
         const o = { mode: mode(), title: $('#ocTitle', el).value.trim() || base, lang: $('#ocLang', el).value, tgt: $('#ocTgt', el).value, direction: $('#ocDir', el).value, rtl: $('#ocRtl', el).value === '1',
-          dropEdges: $('#ocEdges', el).checked, dropSmall: $('#ocSmall', el).checked, pages: Array.from({ length: to - from + 1 }, (_, i) => from + i), series: pre.series || '', ep: pre.ep || '', epDir: pre.epDir || '' };
+          dropEdges: $('#ocEdges', el).checked, dropSmall: $('#ocSmall', el).checked, pages: Array.from({ length: to - from + 1 }, (_, i) => from + i), series: pre.series || '', ep: pre.ep || '', epDir: pre.epDir || '', oneshot: !!pre.oneshot };
         setPrefs({ mode: o.mode });
         started = true; close(); run(files, kind, src, o);
       };
@@ -533,7 +533,8 @@ async function run(files, kind, src, o){
     p = await api.createProject({ title: o.title, text: res.text, srcLang: o.lang, tgtLang: o.tgt, sourceName: files[0].name }, proj => {
       proj.repairV = 1;            // 원본 앱의 ‘예전 PDF 기록 고치기’는 이 프로젝트에 해당하지 않는다
       proj.scan = scan;
-      if (o.series) { proj.series = o.series; proj.ep = o.ep; proj.epDir = o.epDir; }    // 만화 서재의 작품·화
+      if (o.series) { proj.series = o.series; proj.ep = o.ep; proj.epDir = o.epDir; }
+      if (o.oneshot) { proj.oneshot = true; proj.epDir = o.epDir; }                // 단편 만화    // 만화 서재의 작품·화
       if (manga) proj.segs = res.segs.map(x => ({ s: x.s, t: '', a: '', st: 0, g: 1, h: false, ln: x.ln }));   // 말풍선 하나가 문장 하나
       else attachLines(proj, res);
       held.set(proj.id, files);
