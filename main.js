@@ -37,13 +37,25 @@ function createWindow(){
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
   // 닫기 전에 저장 여부 확인 (렌더러가 응답)
+  // 화면이 답하지 않으면(저장이 멈춤·화면이 바쁨) 6초 뒤 그냥 끈다. X를 한 번 더 눌러도 바로 끈다.
+  // 단, 화면이 ‘번역 중인데 끌까요?’를 묻고 있는 동안(closeHeld)은 기다린다.
+  let closeAsk = 0, closeHeld = false, closeTimer = null;
+  const forceClose = () => { clearTimeout(closeTimer); if (win && !win.isDestroyed()) { canClose = true; win.destroy(); } };
   win.on('close', e => {
     if (canClose) return;
     e.preventDefault();
-    win.webContents.send('request-close');
+    if (closeHeld) return;                             // ‘끌까요?’ 창이 떠 있다
+    if (closeAsk) return forceClose();
+    closeAsk = Date.now(); closeHeld = false;
+    try { win.webContents.send('request-close'); } catch { return forceClose(); }
+    clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (!closeHeld) forceClose(); }, 6000);
   });
+  win.on('closed', () => { clearTimeout(closeTimer); app.quit(); });
+  win.webContents.on('render-process-gone', () => forceClose());
   ipcMain.removeHandler('confirm-close');
-  ipcMain.handle('confirm-close', () => { canClose = true; win.close(); });
+  ipcMain.handle('confirm-close', () => { canClose = true; clearTimeout(closeTimer); win.close(); });
+  ipcMain.removeHandler('close-hold');
+  ipcMain.handle('close-hold', (_e, on) => { closeHeld = !!on; if (!on) { closeAsk = 0; clearTimeout(closeTimer); } });
   // 개발자 도구: Ctrl+Shift+I
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.control && input.shift && input.key.toLowerCase() === 'i') win.webContents.toggleDevTools();
