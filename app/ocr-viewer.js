@@ -14,7 +14,7 @@ let api = null;
 const L = (ko, en) => (api?.UI_LANG || 'ko') === 'ko' ? ko : en;
 const $ = (s, el = document) => el.querySelector(s);
 const KEY = 'duet-scan-viewer';
-const st = Object.assign({ side: 420, fit: 'page', zoom: 1, show: 'both', overlay: false, erase: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const st = Object.assign({ side: 420, fit: 'page', zoom: 1, show: 'both', overlay: false, erase: true, fill: false }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 const VIEW_SIDE = 2400;        // 쪽 그림을 그리는 긴 변 (확대해도 선명하도록 넉넉하게)
 
@@ -22,7 +22,7 @@ let el = null, open = false, projId = null, page = 0, sel = -1;
 let srcP = null, srcFor = null, seq = 0, listKey = '', topKey = '', lastWheel = 0, cur = null;
 const cache = new Map();       // 쪽 번호 → 그려 둔 그림 (앞뒤 쪽을 빨리 넘기려고 몇 장만 둔다)
 const erased = new Map();      // '쪽:상자들' → 원래 글자를 지운 그림
-let eraseUrls = null, erasing = 0;
+let eraseUrls = null, detUrls = null, erasing = 0;
 
 const css = `
 #scanView{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font-size:14px}
@@ -72,6 +72,8 @@ const css = `
 #scanView .sv-stage.pan{cursor:grab}
 #scanView .sv-stage.panning,#scanView .sv-stage.panning *{cursor:grabbing!important}
 #scanView .sv-erase{font-size:12.5px;color:var(--ink3)}
+#scanView .sv-fn{margin-left:5px;font-size:11px;padding:0 6px;border-radius:9px;background:var(--line,#ddd);color:var(--ink2)}
+#scanView .sv-fn:empty{display:none}
 #scanView .sv-msg{margin:auto;text-align:center;color:var(--ink3);font-size:13.5px;line-height:1.8}
 #scanView .sv-grip{width:7px;margin:0 -3px;cursor:col-resize;z-index:2;flex:none}
 #scanView .sv-side{flex:none;display:flex;flex-direction:column;background:var(--panel);min-width:0}
@@ -199,6 +201,7 @@ function build(){
             <button class="btn ghost" data-sv="region" id="svRegion" title="${L('쪽 그림에서 마우스로 끌어 고른 곳의 글자를 읽어 텍스트로 보여 줍니다. 복사하거나 검색해 보세요. Esc로 끝', 'Drag over the page to read the text there, then copy or search it. Esc to stop')}">⬚ ${L('영역 글자 읽기', 'Read area text')}</button>
             <button class="btn ghost" data-sv="overlay" id="svOverlay" title="${L('번역문을 말풍선 자리에 얹어서 보기', 'Show translations over the speech bubbles')}">${L('말풍선에 번역 얹기', 'Translation in bubbles')}</button>
             <button class="btn ghost" data-sv="erase" id="svErase" title="${L('찾아낸 대사(말풍선 글자)를 지우기 모델로 자동으로 지우고 그 자리에 번역을 얹습니다. 끄면 흰 상자로 가립니다. 그림 위 배경 글자는 왼쪽 도구의 AI 지우개(J)로 직접 칠해 지우세요.', 'Automatically erase detected dialogue and place the translation there (off: cover with white boxes). Remove background lettering yourself with the AI eraser (J).')}">${L('대사 자동 지우기', 'Auto-erase dialogue')}</button>
+            <button class="btn ghost" data-sv="fill" id="svFill" title="${L('켜면 그림 위에 쓰인 대사 자리를 지우기 모델(LaMa)로 배경까지 되살려 메웁니다. 더 깔끔하지만 쪽마다 몇 초 걸립니다. 끄면 글자만 빠르게 지웁니다(둘레 색으로). 한 곳만 고치려면 AI 지우개(J)로 칠하세요.', 'When on, dialogue over artwork is restored with the erasing model (LaMa) — cleaner but takes a few seconds per page. Off: only the lettering is removed quickly. To fix one spot, paint it with the AI eraser (J).')}">✨ ${L('AI 배경 채우기', 'AI background fill')}<span class="sv-fn" id="svFillN"></span></button>
             <span class="sv-erase" id="svEraseRun" hidden></span>
           </div>
         </div>
@@ -351,6 +354,7 @@ function layout(redraw){
   $('#svRegion', el).classList.toggle('on', regionMode);
   syncOcrBtn(); el.classList.toggle('region', regionMode);
   $('#svErase', el).hidden = !isManga(); $('#svErase', el).classList.toggle('on', !!(st.erase && st.overlay));
+  $('#svFill', el).hidden = !(isManga() && st.erase && st.overlay); $('#svFill', el).classList.toggle('on', !!st.fill);
   $('#svType', el).hidden = !(isManga() && st.overlay && NS.Type);
   $('#svPenWrap', el).hidden = !(tool === 'pen' || tool === 'erase' || tool === 'pick' || tool === 'heal');
   $('#svTools', el).hidden = !isManga() || !NS.Draw; $('#svExport', el).hidden = !isManga() || !NS.Draw;
@@ -404,7 +408,7 @@ async function draw(){
   showErased(my);
   // 다음 쪽을 미리 그려 둔다
   const ps = pages(), at = ps.indexOf(page), nx = ps[at + 1], pv = ps[at - 1];
-  setTimeout(async () => { if (!open || my !== seq) return; await prefetch(nx, my); await prefetch(pv, my); }, 120);
+  setTimeout(async () => { if (!open || my !== seq) return; await prefetch(nx, my); await prefetch(pv, my, !st.fill); }, 120);
 }
 // ---------- 원래 글자 지우기 ----------
 // 이 쪽 말풍선들의 상자 (그림 픽셀 좌표)와, 상자가 바뀌면(글 빼기 등) 다시 지우도록 쓰는 열쇠
@@ -412,12 +416,18 @@ async function draw(){
 function pageBoxes(c, pg = page){
   const sc = scan(), s = segs(), boxes = [];
   for (const i of index().get(pg) || []) { const ln = s[i].ln; if (!ln || s[i].free) continue; for (let j = ln[0]; j <= ln[1]; j++) { const b = sc.L[j]; if (b && b[0] === pg) boxes.push([b[1] / 1000 * c.width, b[2] / 1000 * c.height, b[3] / 1000 * c.width, b[4] / 1000 * c.height]); } }
-  return { boxes, key: (sc.tok?.[pg - 1] ?? pg) + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
+  return { boxes, key: (st.fill ? 'ai|' : 'v2|') + (sc.tok?.[pg - 1] ?? pg) + ':' + c.width + 'x' + c.height + ':' + boxes.map(b => b.map(Math.round).join(',')).join(';') };
 }
 // 지운 그림 디스크 보관: 작품·쪽·글자 칸이 같으면 다시 지우지 않고 바로 읽는다
 async function diskName(key){
   const b = new TextEncoder().encode('v1|' + (proj()?.id || '') + '|' + key);
   return [...new Uint8Array(await crypto.subtle.digest('SHA-1', b))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+// 지운 그림마다 '그림 위 글자 수' 등을 기억 (디스크에서 읽은 그림에도 AI 채우기 버튼의 숫자를 띄우려고)
+const INFO_KEY = 'duet-erase-info';
+const infoGet = name => { try { return JSON.parse(localStorage.getItem(INFO_KEY) || '{}')[name] || null; } catch { return null; } };
+function infoPut(name, info){
+  try { const m = JSON.parse(localStorage.getItem(INFO_KEY) || '{}'); delete m[name]; m[name] = info; const ks = Object.keys(m); for (const k of ks.slice(0, Math.max(0, ks.length - 600))) delete m[k]; localStorage.setItem(INFO_KEY, JSON.stringify(m)); } catch {}
 }
 async function erasedFromDisk(key){
   const N = api.Native; if (!N?.eraseCacheGet) return null;
@@ -425,56 +435,74 @@ async function erasedFromDisk(key){
     const buf = await N.eraseCacheGet(await diskName(key)); if (!buf) return null;
     const bmp = await createImageBitmap(new Blob([buf], { type: 'image/png' }));
     const out = document.createElement('canvas'); out.width = bmp.width; out.height = bmp.height; out.getContext('2d').drawImage(bmp, 0, 0); bmp.close();
-    out.className = 'erased'; return out;
+    out.className = 'erased'; const name = await diskName(key), info = infoGet(name); if (info) out.dataset.info = JSON.stringify(info);
+    return out;
   } catch { return null; }
 }
 function erasedToDisk(key, canvas){
   const N = api.Native; if (!N?.eraseCachePut) return;
-  canvas.toBlob(async b => { try { if (b) await N.eraseCachePut(await diskName(key), new Uint8Array(await b.arrayBuffer())); } catch {} }, 'image/png');
+  canvas.toBlob(async b => { try { if (b) { const name = await diskName(key); await N.eraseCachePut(name, new Uint8Array(await b.arrayBuffer())); if (canvas.dataset.info) infoPut(name, JSON.parse(canvas.dataset.info)); } } catch {} }, 'image/png');
 }
 function keepErased(key, out){
   erased.set(key, out);
   for (const [k, old] of erased) { if (erased.size <= 6) break; if (old === out || old.isConnected) continue; old.width = old.height = 0; erased.delete(k); }   // 화면에 떠 있는 것은 버리지 않는다
 }
 // 앞뒤 쪽을 미리: 그림을 풀어 두고, 글자를 지운 그림도 디스크에서 읽어 둔다 (쪽 넘김이 바로 되게)
-async function prefetch(no, my){
+async function prefetch(no, my, bg = true){
   if (no == null) return;
   try {
     const c = await pageCanvas(no); if (!open || my !== seq) return;
-    if (st.overlay && st.erase && isManga()) { const { boxes, key } = pageBoxes(c, no); if (boxes.length && !erased.has(key)) { const ec = await erasedFromDisk(key); if (ec && !erased.has(key)) keepErased(key, ec); } }
+    if (st.overlay && st.erase && isManga()) {
+      const { boxes, key } = pageBoxes(c, no); if (!boxes.length || erased.has(key)) return;
+      const ec = await erasedFromDisk(key); if (ec) { if (!erased.has(key)) keepErased(key, ec); return; }
+      const urls = st.fill ? eraseUrls : (detUrls || eraseUrls);   // 모델 받기 창은 띄우지 않는다 (이미 받은 때만)
+      if (bg && urls && open && my === seq) eraseJob(c, boxes, key, urls, 0).catch(() => {});   // 뒤에서 미리 지워 둔다 (손으로 하는 일보다 뒤에)
+    }
   } catch {}
 }
 const cleanShown = () => !!$('.sv-page canvas.erased', el);
 const eraseJobs = new Map();   // 지우는 중인 쪽 (같은 쪽을 두 번 지우지 않도록)
+// 지울 모델 주소: 글자만 지우기는 검출기만, AI 채우기는 지우기 모델(LaMa)까지
+async function urlsFor(ai){
+  if (ai) return eraseUrls = eraseUrls || await NS.Manga.ensureModels(['ocr', 'erase'], L('그림 위 대사 자리의 배경을 되살려 메우려면 지우기 모델(만화로 학습한 LaMa)이 필요합니다.', 'Restoring the background under dialogue needs the erasing model (LaMa trained on manga).'));
+  return detUrls = detUrls || eraseUrls || await NS.Manga.ensureModels(['ocr'], L('말풍선의 원래 글자를 지우려면 말풍선 찾기 모델이 필요합니다.', 'Erasing the original lettering needs the bubble detection model.'));
+}
+function eraseJob(c, boxes, key, urls, pri){
+  let job = eraseJobs.get(key); if (job) return job;
+  const run = $('#svEraseRun', el), show = pri > 0;
+  if (show) { erasing++; run.hidden = false; run.textContent = st.fill ? L('배경까지 메우는 중…', 'Filling the background…') : L('원래 글자 지우는 중…', 'Erasing the lettering…'); }
+  job = NS.Manga.erasePage(c, boxes, urls, { ai: key.startsWith('ai|'), pri, mk: (proj()?.id || '') + '|' + key.split(':').slice(0, 2).join(':').replace(/^(ai|v2)\|/, '') }).then(r => {
+    const out = document.createElement('canvas'); out.width = r.bitmap.width; out.height = r.bitmap.height;
+    out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.();
+    out.className = 'erased'; out.dataset.info = JSON.stringify({ flat: r.flat, ai: r.ai, rough: r.rough, ms: r.ms, ep: r.ep });
+    keepErased(key, out); erasedToDisk(key, out);
+    return out;
+  }).finally(() => { eraseJobs.delete(key); if (show && !--erasing) run.hidden = true; });
+  eraseJobs.set(key, job);
+  return job;
+}
+// 그림 위 글자 수 (AI 채우기로 더 깔끔해질 곳) 를 버튼에 띄운다
+function syncFillN(ec){
+  const n = $('#svFillN', el); if (!n) return;
+  let r = 0; try { r = JSON.parse(ec?.dataset.info || '{}').rough || 0; } catch {}
+  n.textContent = !st.fill && r ? String(r) : '';
+}
 async function showErased(my){
   if (!(st.overlay && st.erase && isManga()) || !cur) return;
-  const c = cur, { boxes, key } = pageBoxes(c); if (!boxes.length) return;
+  const c = cur, { boxes, key } = pageBoxes(c); if (!boxes.length) return syncFillN(null);
   let ec = erased.get(key);
   if (!ec) { ec = await erasedFromDisk(key); if (ec) keepErased(key, ec); }
   if (!ec) {
-    if (!eraseUrls) {
-      eraseUrls = await NS.Manga.ensureModels(['ocr', 'erase'], L('말풍선의 원래 글자를 지우고 그 자리에 번역을 얹으려면 지우기 모델이 필요합니다. (만화로 학습한 LaMa — 그림 위 글자도 배경을 되살려 지웁니다)', 'To erase the original lettering and place the translation there, the erasing model is needed (LaMa trained on manga).'));
-      if (!eraseUrls) { st.erase = false; save(); layout(true); drawBoxes(); return; }
-    }
+    const ai = !!st.fill, urls = await urlsFor(ai);
+    if (!urls) { if (ai) { st.fill = false; save(); layout(true); return showErased(my); } st.erase = false; save(); layout(true); drawBoxes(); return; }
     if (my !== seq) return;
-    let job = eraseJobs.get(key);
-    if (!job) {
-      const run = $('#svEraseRun', el); erasing++; run.hidden = false; run.textContent = L('원래 글자 지우는 중…', 'Erasing the lettering…');
-      job = NS.Manga.erasePage(c, boxes, eraseUrls).then(r => {
-        const out = document.createElement('canvas'); out.width = r.bitmap.width; out.height = r.bitmap.height;
-        out.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.();
-        out.className = 'erased'; out.dataset.info = JSON.stringify({ flat: r.flat, ai: r.ai, ms: r.ms, ep: r.ep });
-        keepErased(key, out); erasedToDisk(key, out);
-        return out;
-      }).finally(() => { eraseJobs.delete(key); if (!--erasing) run.hidden = true; });
-      eraseJobs.set(key, job);
-    }
-    try { ec = await job; }
-    catch (e) { if (my === seq) api.toast(L('글자를 지우지 못했습니다: ', 'Could not erase: ') + api.esc(e.message), 'err', 6000); return; }
+    try { ec = await eraseJob(c, boxes, key, urls, 1); }
+    catch (e) { if (my === seq && !/stopped/.test(e.message)) api.toast(L('글자를 지우지 못했습니다: ', 'Could not erase: ') + api.esc(e.message), 'err', 6000); return; }
   }
   if (my !== seq || cur !== c || !(st.overlay && st.erase)) return;
   const wrap = $('.sv-page:not(.orig)', el); const old = wrap?.querySelector('canvas:not(.dl)'); if (!old) return;
   if (old !== ec) wrap.replaceChild(ec, old);
+  syncFillN(ec);
   NS.Draw?.syncCanvases(); NS.Draw?.renderPanel();
   drawBoxes();
 }
@@ -1125,8 +1153,8 @@ async function exportParts(pg){
     const { boxes, key } = pageBoxes(c, pg), done = erased.get(key) || await erasedFromDisk(key);   // 이미 지운 쪽이면 그대로 쓴다
     if (done) base = done;
     else if (boxes.length) {
-      eraseUrls = eraseUrls || await NS.Manga.ensureModels(['ocr', 'erase'], L('글자를 지운 그림으로 내보내려면 지우기 모델이 필요합니다.', 'The erasing model is needed to export erased pages.'));
-      if (eraseUrls) { const r = await NS.Manga.erasePage(c, boxes, eraseUrls); base = document.createElement('canvas'); base.width = r.bitmap.width; base.height = r.bitmap.height; base.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.(); erasedToDisk(key, base); }
+      const urls = await urlsFor(!!st.fill);
+      if (urls) { const r = await NS.Manga.erasePage(c, boxes, urls, { ai: !!st.fill }); base = document.createElement('canvas'); base.width = r.bitmap.width; base.height = r.bitmap.height; base.getContext('2d').drawImage(r.bitmap, 0, 0); r.bitmap.close?.(); erasedToDisk(key, base); }
     }
   }
   let text = null;
@@ -1425,6 +1453,7 @@ function onClick(e){
   if (a === 'compare') { compareOverride = !compareOn(); layout(true); return draw(); }
   if (a === 'export') return exportMenu(b);
   if (a === 'erase') { st.erase = !st.erase; if (st.erase && !st.overlay) st.overlay = true; save(); layout(true); return draw(); }
+  if (a === 'fill') { b.blur(); st.fill = !st.fill; save(); layout(true); return showErased(seq); }
   if (a === 'show') { st.show = b.dataset.v; save(); return layout(true); }
   if (a === 'relink') return relink();
   if (a === 'pick') return select(i);

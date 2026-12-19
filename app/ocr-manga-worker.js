@@ -183,15 +183,64 @@ async function read(bm, b){
 // boxes: 지울 글자 덩어리들 (쪽 그림의 픽셀 좌표 [x0, y0, x1, y1]). 검출기의 글자 지도 가운데 이 상자 안의 것만 지운다.
 // 덩어리 둘레가 한 가지 색(흰 말풍선 등)이면 그 색으로 바로 채우고, 그림 위의 글자만 지우기 모델(LaMa)로 메운다.
 const LAMA = 512;
-async function erase(bm, boxes){
-  const t0 = Date.now(), W = bm.width, H = bm.height;
-  const { mask: seg, sc } = await detect(bm, true, false, 3);
+// 고르지 않은 바탕을 AI 없이 빠르게 메우기: 둘레 색을 안쪽으로 번지게 (push-pull, 몇 ms)
+function pushPull(d, M, W, x0, y0, x1, y1){
+  let w = x1 - x0, h = y1 - y0;
+  const lv = [];
+  let c = new Float32Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y0 + y) * W + x0 + x, o = i * 4, k = (y * w + x) * 4; if (!M[i]) { c[k] = d[o]; c[k + 1] = d[o + 1]; c[k + 2] = d[o + 2]; c[k + 3] = 1; } }
+  lv.push({ c, w, h });
+  while (w > 1 || h > 1) {
+    const nw = Math.max(1, (w + 1) >> 1), nh = Math.max(1, (h + 1) >> 1), n = new Float32Array(nw * nh * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = (y * w + x) * 4, wt = c[a + 3]; if (!wt) continue; const b = ((y >> 1) * nw + (x >> 1)) * 4; n[b] += c[a] * wt; n[b + 1] += c[a + 1] * wt; n[b + 2] += c[a + 2] * wt; n[b + 3] += wt; }
+    for (let i = 0; i < n.length; i += 4) if (n[i + 3]) { n[i] /= n[i + 3]; n[i + 1] /= n[i + 3]; n[i + 2] /= n[i + 3]; n[i + 3] = Math.min(1, n[i + 3]); }
+    c = n; w = nw; h = nh; lv.push({ c, w, h });
+  }
+  for (let l = lv.length - 2; l >= 0; l--) {
+    const { c: f, w: fw, h: fh } = lv[l], { c: p, w: pw, h: ph } = lv[l + 1];
+    for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+      const a = (y * fw + x) * 4, wt = f[a + 3]; if (wt >= 1) continue;
+      const gx = Math.min(pw - 1, Math.max(0, (x - 0.5) / 2)), gy = Math.min(ph - 1, Math.max(0, (y - 0.5) / 2));
+      const ix = Math.floor(gx), iy = Math.floor(gy), jx = Math.min(pw - 1, ix + 1), jy = Math.min(ph - 1, iy + 1), fx = gx - ix, fy = gy - iy;
+      for (let ch = 0; ch < 3; ch++) {
+        const v = (p[(iy * pw + ix) * 4 + ch] * (1 - fx) + p[(iy * pw + jx) * 4 + ch] * fx) * (1 - fy) + (p[(jy * pw + ix) * 4 + ch] * (1 - fx) + p[(jy * pw + jx) * 4 + ch] * fx) * fy;
+        f[a + ch] = f[a + ch] * wt + v * (1 - wt);
+      }
+      f[a + 3] = 1;
+    }
+  }
+  const f = lv[0].c;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (M[i]) { const o = i * 4, k = ((y - y0) * (x1 - x0) + x - x0) * 4; d[o] = f[k]; d[o + 1] = f[k + 1]; d[o + 2] = f[k + 2]; } }
+}
+// 글자 자리를 r 픽셀 넓힌다 (글자 가장자리의 흐린 테두리까지 지우도록)
+function grow(M, W, x0, y0, x1, y1, r){
+  if (r < 1) return;
+  const w = x1 - x0, h = y1 - y0, t = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) { let last = -1e9; const row = (y0 + y) * W + x0;
+    for (let x = 0; x < w; x++) { if (M[row + x]) last = x; if (x - last <= r) t[y * w + x] = 1; }
+    last = 1e9; for (let x = w - 1; x >= 0; x--) { if (M[row + x]) last = x; if (last - x <= r) t[y * w + x] = 1; } }
+  for (let x = 0; x < w; x++) { let last = -1e9;
+    for (let y = 0; y < h; y++) { if (t[y * w + x]) last = y; if (y - last <= r) M[(y0 + y) * W + x0 + x] = 1; }
+    last = 1e9; for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) M[(y0 + y) * W + x0 + x] = 1; } }
+}
+// useAi: 그림 위 글자를 지우기 모델(LaMa)로 되살려 메운다. 끄면 글자만 빠르게 지운다 (둘레 색으로)
+// 쪽마다 검출기의 글자 지도를 기억해 둔다 (같은 쪽을 다시 지울 때 — AI 채우기 켜기·상자 고치기 — 검출기를 다시 돌리지 않는다)
+const masks = new Map();
+async function maskOf(bm, mk){
+  const hit = mk && masks.get(mk); if (hit) { masks.delete(mk); masks.set(mk, hit); return hit; }
+  const { mask, sc } = await detect(bm, true, false, 3), v = { mask, sc };
+  if (mk) { masks.set(mk, v); while (masks.size > 12) masks.delete(masks.keys().next().value); }
+  return v;
+}
+async function erase(bm, boxes, useAi, mk){
+  const t0 = Date.now(), W = bm.width, H = bm.height, gr = Math.max(1, Math.round(Math.max(W, H) / 900));
+  const { mask: seg, sc } = await maskOf(bm, mk);
   const pc = new OffscreenCanvas(W, H), px = pc.getContext('2d', { willReadFrequently: true });
   px.drawImage(bm, 0, 0);
   const img = px.getImageData(0, 0, W, H), d = img.data, N = DET;
   const M = new Uint8Array(W * H);
   const lum = o => d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114;
-  let flat = 0, ai = 0;
+  let flat = 0, ai = 0, rough = 0;
   for (const bx of boxes) {
     const bw = bx[2] - bx[0], bh = bx[3] - bx[1], g = Math.round(Math.max(bw, bh) * 0.03) + 2;
     const x0 = Math.max(0, Math.floor(bx[0] - g)), y0 = Math.max(0, Math.floor(bx[1] - g)), x1 = Math.min(W, Math.ceil(bx[2] + g)), y1 = Math.min(H, Math.ceil(bx[3] + g));
@@ -206,6 +255,7 @@ async function erase(bm, boxes){
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (Math.abs(lum((y * W + x) * 4) - bg) > 60)
         for (let yy = Math.max(y0, y - r); yy < Math.min(y1, y + r + 1); yy++) for (let xx = Math.max(x0, x - r); xx < Math.min(x1, x + r + 1); xx++) M[yy * W + xx] = 1;
     }
+    grow(M, W, x0, y0, x1, y1, gr);
     // 2) 글자 자리 바로 바깥 띠의 색이 고른지
     const ring = Math.max(3, Math.round(Math.min(bw, bh) * 0.04));
     let cnt = 0, s0 = 0, s1 = 0, s2 = 0, sl = 0, sll = 0;
@@ -218,8 +268,9 @@ async function erase(bm, boxes){
     }
     if (!cnt) continue;
     const sd = Math.sqrt(Math.max(0, sll / cnt - (sl / cnt) ** 2));
-    if (sd < 9 || !lama) {
-      // 고른 바탕(또는 지우기 모델이 없을 때): 둘레의 평균 색으로 채운다
+    if (sd >= 9 && !(useAi && lama)) { rough++; pushPull(d, M, W, x0, y0, x1, y1); continue; }   // 그림 위 글자: 빠르게 둘레 색으로 (AI 채우기는 따로)
+    if (sd < 9) {
+      // 고른 바탕: 둘레의 평균 색으로 채운다
       const c0 = s0 / cnt, c1 = s1 / cnt, c2 = s2 / cnt;
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (M[i]) { const o = i * 4; d[o] = c0; d[o + 1] = c1; d[o + 2] = c2; } }
       flat++; continue;
@@ -252,7 +303,7 @@ async function erase(bm, boxes){
     for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const i = (sy + y) * W + sx + x; if (M[i]) { const a = i * 4, b = (y * sw + x) * 4; d[a] = r[b]; d[a + 1] = r[b + 1]; d[a + 2] = r[b + 2]; } }
   }
   px.putImageData(img, 0, 0);
-  return { bitmap: pc.transferToImageBitmap(), flat, ai, ms: Date.now() - t0 };
+  return { bitmap: pc.transferToImageBitmap(), flat, ai, rough, ms: Date.now() - t0 };
 }
 
 // ---------- AI 지우개: 붓으로 칠한 곳(mask)을 둘레 그림으로 메운다 ----------
@@ -280,7 +331,7 @@ async function fill(bm, mk){
 }
 
 self.onmessage = async ev => {
-  const { id, op, bitmap, wantText, rtl, need, urls, boxes, mask } = ev.data;
+  const { id, op, bitmap, wantText, rtl, need, urls, boxes, mask, ai, mk } = ev.data;
   try {
     if (op === 'fill') {
       const r = await fill(bitmap, mask);
@@ -294,7 +345,7 @@ self.onmessage = async ev => {
       return self.postMessage({ id, ok: true, result: { ...r, ep } });
     }
     if (op === 'erase') {
-      const r = await erase(bitmap, boxes);
+      const r = await erase(bitmap, boxes, !!ai, mk);
       bitmap.close?.();
       return self.postMessage({ id, ok: true, result: { ...r, ep } }, [r.bitmap]);
     }

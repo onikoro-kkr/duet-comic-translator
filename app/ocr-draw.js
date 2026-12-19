@@ -361,10 +361,10 @@ function down(e, wrap, tool){
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
 // AI 지우개: 칠한 곳을 둘레 그림으로 메운다 (만화로 학습한 LaMa). 결과는 원본 위의 조각으로 남아 되돌리기·내보내기에 들어간다
-let healing = false;
+// 지우는 중에 또 칠하면 거절하지 않고 차례로 줄 세운다 (칠한 자리는 분홍으로 남아 있다가 차례가 오면 지워진다)
+let healing = 0, healQ = Promise.resolve();
 function heal(e, wrap){
   e.preventDefault();
-  if (healing) return H.api().toast(L('앞에서 칠한 곳을 지우는 중입니다. 잠시만 기다려 주세요.', 'Still erasing the previous area…'));
   const base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
   const pg = H.page(), W = base.width, Hh = base.height, s = { c: '#ff2d6f', w: pen().hw, o: 1, e: 0, p: pointIn(wrap, e) };
   const ov = document.createElement('canvas'); ov.className = 'dl dheal'; ov.width = W; ov.height = Hh; wrap.appendChild(ov);
@@ -374,16 +374,22 @@ function heal(e, wrap){
   const move = ev => { const q = pointIn(wrap, ev), n = s.p.length; if (Math.abs(q[0] - s.p[n - 2]) + Math.abs(q[1] - s.p[n - 1]) < 6) return; s.p.push(q[0], q[1]); live(); cursor(ev, wrap, 'heal'); };
   const up = async () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up);
-    healing = true; ov.classList.add('busy');
-    try { await healStroke(pg, base, s); }
-    catch (err) { H.api().toast(L('지우지 못했습니다: ', 'Could not erase: ') + esc(err.message || err), 'err', 6000); }
-    finally { healing = false; ov.remove(); ov.width = ov.height = 0; H.progress(null); }
+    if (s.p.length < 2) { ov.remove(); return; }
+    healing++; ov.classList.add('busy');
+    healQ = healQ.then(async () => {
+      // 차례가 왔을 때 그 쪽에 떠 있는 그림을 쓴다 (그사이 '대사 자동 지우기' 그림으로 바뀌었을 수 있다)
+      const now = H.page() === pg && wrap.isConnected ? wrap.querySelector('canvas:not(.dl)') : null;
+      const b = now && now.width === W && now.height === Hh ? now : base;
+      try { await healStroke(pg, b, s, b === now); }
+      catch (err) { if (!/stopped/.test(err?.message)) H.api().toast(L('지우지 못했습니다: ', 'Could not erase: ') + esc(err.message || err), 'err', 6000); }
+      finally { ov.remove(); ov.width = ov.height = 0; if (!--healing) H.progress(null); }
+    });
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
-async function healStroke(pg, base, s){
+async function healStroke(pg, base, s, live = true){
   const urls = await H.healUrls(); if (!urls) return;
-  H.progress(L('AI 지우개로 지우는 중…', 'AI eraser working…'));
+  H.progress(healing > 1 ? L('AI 지우개로 지우는 중… (', 'AI eraser working… (') + healing + L('곳 남음)', ' left)') : L('AI 지우개로 지우는 중…', 'AI eraser working…'));
   const W = base.width, Hh = base.height, lw = Math.max(1, s.w * W / 10000), xs = [], ys = [];
   for (let i = 0; i < s.p.length; i += 2) { xs.push(s.p[i] * W / 10000); ys.push(s.p[i + 1] * Hh / 10000); }
   const m = lw / 2 + 3;
@@ -397,7 +403,8 @@ async function healStroke(pg, base, s){
   const sw = Math.min(S, W - sx), sh = Math.min(S, Hh - sy);
   const crop = document.createElement('canvas'); crop.width = sw; crop.height = sh;
   const cx2 = crop.getContext('2d'); cx2.drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
-  if (mounted?.patch) cx2.drawImage(mounted.patch, sx, sy, sw, sh, 0, 0, sw, sh);      // 앞서 지운 곳도 반영
+  if (live && mounted?.patch) cx2.drawImage(mounted.patch, sx, sy, sw, sh, 0, 0, sw, sh);      // 앞서 지운 곳도 반영
+  else if (!live) { const hc = await healCanvas(pg, W, Hh); cx2.drawImage(hc, sx, sy, sw, sh, 0, 0, sw, sh); hc.width = hc.height = 0; }
   const maskAt = (w, h, ox, oy, grow) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.translate(-ox, -oy); strokePath(x, { ...s, c: '#fff', w: s.w + grow }, W, Hh); return c; };
   const mask = maskAt(sw, sh, sx, sy, 8);           // 칠한 곳보다 살짝 넓게 메운다
   const r = await NS.Manga.inpaint(crop, mask, urls);

@@ -180,36 +180,48 @@ function toProject(pages){
 
 // ---------- 뷰어가 쓰는 작업자 (글자 지우기 · 고른 영역 읽기) ----------
 // 하나를 띄워 두고 일을 차례로 맡긴다. 필요한 모델은 처음 쓸 때 더 불러온다.
+// 일마다 우선순위가 있다: 손으로 한 일(AI 지우개·고른 곳 읽기) 2 > 보고 있는 쪽 지우기 1 > 미리 지워 두기 0.
+// 그래서 뒤에서 미리 지우는 일이 쌓여 있어도 방금 칠한 AI 지우개가 먼저 돈다.
 let tool = null;
-async function toolCall(need, urls, op, data, transfer){
-  if (!tool) tool = { w: startWorker(), chain: Promise.resolve(), need: {} };
+function toolCall(need, urls, op, data, transfer, pri = 1){
+  if (!tool) tool = { w: startWorker(), q: [], busy: false, need: {}, ready: false };
   const t = tool;
-  const job = t.chain.then(async () => {
-    if (Object.keys(need).some(k => need[k] && !t.need[k])) {
-      try { await t.w.call('init', { need, urls }); } catch (e) { throw explain(e); }
-      Object.assign(t.need, need);
-    }
-    return t.w.call(op, data(), transfer?.());
+  return new Promise((res, rej) => {
+    const job = { pri, res, rej, run: async () => {
+      if (!t.ready || Object.keys(need).some(k => need[k] && !t.need[k])) {
+        try { await t.w.call('init', { need, urls }); } catch (e) { throw explain(e); }
+        Object.assign(t.need, need); t.ready = true;
+      }
+      return t.w.call(op, data(), transfer?.());
+    } };
+    let i = t.q.findIndex(j => j.pri < pri); if (i < 0) i = t.q.length;
+    t.q.splice(i, 0, job); pump(t);
   });
-  t.chain = job.catch(() => {});
-  return job;
 }
-// boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]
-async function erasePage(canvas, boxes, urls){
-  const bm = await createImageBitmap(canvas);
-  return toolCall({ erase: true }, urls, 'erase', () => ({ bitmap: bm, boxes }), () => [bm]);
+async function pump(t){
+  if (t.busy) return; t.busy = true;
+  while (t.q.length && tool === t) { const j = t.q.shift(); try { j.res(await j.run()); } catch (e) { j.rej(e); } }
+  t.busy = false;
+}
+// boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]. ai: 그림 위 글자를 지우기 모델로 되살려 메운다 (느리다). 끄면 글자만 빠르게
+async function erasePage(canvas, boxes, urls, opts = {}){
+  const bm = await createImageBitmap(canvas), ai = !!opts.ai;
+  return toolCall(ai ? { erase: true } : {}, urls, 'erase', () => ({ bitmap: bm, boxes, ai, mk: opts.mk }), () => [bm], opts.pri ?? 1);
 }
 // 잘라 낸 그림 하나를 일본어 만화 글자로 읽는다 (manga-ocr)
 async function readCrop(canvas, urls){
   const bm = await createImageBitmap(canvas);
-  return toolCall({ ocr: true }, urls, 'read', () => ({ bitmap: bm }), () => [bm]);
+  return toolCall({ ocr: true }, urls, 'read', () => ({ bitmap: bm }), () => [bm], 2);
 }
 // AI 지우개: 잘라 낸 그림과 칠한 자리(같은 크기)를 넣으면 메운 그림을 돌려준다
 async function inpaint(canvas, maskCanvas, urls){
   const bm = await createImageBitmap(canvas), mk = await createImageBitmap(maskCanvas);
-  return toolCall({ erase: true }, urls, 'fill', () => ({ bitmap: bm, mask: mk }), () => [bm, mk]);
+  return toolCall({ erase: true }, urls, 'fill', () => ({ bitmap: bm, mask: mk }), () => [bm, mk], 2);
 }
-function stopEraser(){ tool?.w.stop(); tool = null; }
+function stopEraser(){
+  const t = tool; tool = null; if (!t) return;
+  t.w.stop(); for (const j of t.q.splice(0)) j.rej(new Error('stopped'));
+}
 
 NS.Manga = { recognize, toProject, order, tidy, ensureModels, erasePage, readCrop, inpaint, stopEraser };
 })();
