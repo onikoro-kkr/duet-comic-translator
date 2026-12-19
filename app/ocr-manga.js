@@ -129,10 +129,28 @@ async function recognize(src, opts){
   const spaceless = /^(ja|zh)/.test(opts.lang);
   const urls = opts.urls || await ensureModels(['ocr'], L('만화(말풍선) 방식으로 읽으려면 모델이 필요합니다.', 'Comic mode needs the comic models.'));
   if (!urls) throw new Error('CANCELLED');
-  const w = startWorker(); let tess = null, ep = '';
+  let w = startWorker(), tess = null, ep = '';
+  // 작업자가 멈추면(첫 계산이 끝나지 않는 일이 가끔 있다) 새로 띄워 한 번 더 한다. 취소는 기다리지 않고 바로 받는다
+  const live = (p, ms) => new Promise((res, rej) => {
+    const iv = setInterval(() => { if (sig.cancelled) { clearInterval(iv); rej(new Error('CANCELLED')); } }, 250);
+    after(p, ms).then(v => { clearInterval(iv); res(v); }, e => { clearInterval(iv); rej(e); });
+  });
+  const init = async () => { try { ({ ep } = await live(w.call('init', { need: { ocr: !useTess }, urls }), 240000)); } catch (e) { throw e.message === 'timeout' || e.message === 'CANCELLED' ? e : explain(e); } };
+  const again = async fn => {
+    for (let k = 0; ; k++) {
+      try { return await fn(); }
+      catch (e) {
+        if (e.message !== 'timeout') throw e;
+        const slow = () => new Error(L('인식이 너무 오래 걸려 멈췄습니다. 다시 해 보세요.', 'Recognition took too long and was stopped. Please try again.'));
+        if (k) throw slow();
+        w.stop(); w = startWorker();
+        if (fn !== init) try { await init(); } catch (e2) { throw e2.message === 'timeout' ? slow() : e2; }
+      }
+    }
+  };
   try {
     opts.onProgress?.(0, opts.pages.length, 'init');
-    try { ({ ep } = await w.call('init', { need: { ocr: !useTess }, urls })); } catch (e) { throw explain(e); }
+    await again(init);
     if (useTess) { tess = await NS._tess.makeWorker(code); await tess.setParameters({ tessedit_pageseg_mode: '6' }); }
     const out = [];
     opts.onProgress?.(0, opts.pages.length, 'ocr', ep);
@@ -140,8 +158,7 @@ async function recognize(src, opts){
       if (halt()) break;
       const c = await src.canvas(no, { max: PAGE_SIDE });
       try {
-        const bm = await createImageBitmap(c);
-        let { blocks, panels } = await w.call('page', { bitmap: bm, wantText: !useTess, rtl: !!opts.rtl }, [bm]);
+        let { blocks, panels } = await again(async () => { const bm = await createImageBitmap(c); return live(w.call('page', { bitmap: bm, wantText: !useTess, rtl: !!opts.rtl }, [bm]), 90000); });
         if (useTess) for (const b of blocks) {
           const cc = document.createElement('canvas'); cc.width = b.crop.width; cc.height = b.crop.height;
           cc.getContext('2d').drawImage(b.crop, 0, 0); b.crop.close(); delete b.crop;

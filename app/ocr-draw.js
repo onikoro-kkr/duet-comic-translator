@@ -156,6 +156,7 @@ const patchesOf = pg => { const d = data(pg); if (!d) return []; const src = hea
 let mounted = null;              // { pg, wrap, canvases: Map(id → canvas) }
 function mount(wrap, pg, base){
   mounted = { pg, wrap, base, canvases: new Map() };
+  for (const q of healPending) if (q.pg === pg) wrap.appendChild(q.ov);      // 지우는 차례를 기다리는 칠한 자리 (쪽을 넘겼다 와도 보이게)
   cleanOld();
   syncCanvases();
   renderPanel();
@@ -363,6 +364,7 @@ function down(e, wrap, tool){
 // AI 지우개: 칠한 곳을 둘레 그림으로 메운다 (만화로 학습한 LaMa). 결과는 원본 위의 조각으로 남아 되돌리기·내보내기에 들어간다
 // 지우는 중에 또 칠하면 거절하지 않고 차례로 줄 세운다 (칠한 자리는 분홍으로 남아 있다가 차례가 오면 지워진다)
 let healing = 0, healQ = Promise.resolve();
+const healPending = [];
 function heal(e, wrap){
   e.preventDefault();
   const base = wrap.querySelector('canvas:not(.dl)'); if (!base) return;
@@ -375,14 +377,14 @@ function heal(e, wrap){
   const up = async () => {
     removeEventListener('pointermove', move); removeEventListener('pointerup', up);
     if (s.p.length < 2) { ov.remove(); return; }
-    healing++; ov.classList.add('busy');
+    healing++; ov.classList.add('busy'); const pend = { pg, ov }; healPending.push(pend);
     healQ = healQ.then(async () => {
       // 차례가 왔을 때 그 쪽에 떠 있는 그림을 쓴다 (그사이 '대사 자동 지우기' 그림으로 바뀌었을 수 있다)
-      const now = H.page() === pg && wrap.isConnected ? wrap.querySelector('canvas:not(.dl)') : null;
+      const mw = mounted?.pg === pg && mounted.wrap.isConnected ? mounted.wrap : null, now = mw ? mw.querySelector('canvas:not(.dl)') : null;   // 넘겼다 돌아왔어도 지금 그 쪽 화면
       const b = now && now.width === W && now.height === Hh ? now : base;
       try { await healStroke(pg, b, s, b === now); }
       catch (err) { if (!/stopped/.test(err?.message)) H.api().toast(L('지우지 못했습니다: ', 'Could not erase: ') + esc(err.message || err), 'err', 6000); }
-      finally { ov.remove(); ov.width = ov.height = 0; if (!--healing) H.progress(null); }
+      finally { healPending.splice(healPending.indexOf(pend), 1); ov.remove(); ov.width = ov.height = 0; if (!--healing) H.progress(null); }
     });
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);

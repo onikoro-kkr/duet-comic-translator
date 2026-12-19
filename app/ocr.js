@@ -539,9 +539,18 @@ async function addOnly(files, pre = {}){
 }
 async function appendOnly(id, files){
   const A = api, p = await A.readEntry(id), sc = p?.scan; if (!sc) return;
-  const n0 = sc.files.length;
-  const scan = { ...sc, files: sc.files.concat(files.map(f => f.duetPath || A.Native?.pathForFile?.(f) || '')), names: (sc.names || []).concat(files.map(f => f.name)),
-    pages: [1, n0 + files.length], ...(sc.tok ? { tok: sc.tok.concat(files.map(() => NS._tok())) } : {}), done: (sc.done || sc.files.map(() => true)).concat(files.map(() => false)) };
+  const n0 = sc.files.length, N = A.Native;
+  // 경로가 없는 그림(붙여 넣은 그림 등)은 화 폴더에 저장해 둔다 — 빈 경로를 남기면 그 쪽을 다시 읽을 수 없다
+  const paths = [];
+  for (let k = 0; k < files.length; k++) {
+    const f = files[k]; let fp = f.duetPath || N?.pathForFile?.(f) || '';
+    if (!fp && N?.libPutFile && p.epDir) try { fp = await N.libPutFile(p.epDir, String(n0 + k + 1).padStart(3, '0') + '-' + NS._tok() + ((/\.[^.]+$/.exec(f.name)?.[0]) || '.png').toLowerCase(), await f.arrayBuffer()); } catch {}
+    if (!fp) return A.toast(L('그림 파일을 저장하지 못해 쪽을 넣지 않았습니다.', 'Could not save the image, so no pages were added.'), 'err', 6000);
+    paths.push(fp);
+  }
+  const scan = { ...sc, files: sc.files.concat(paths), names: (sc.names || []).concat(files.map(f => f.name)),
+    pages: [1, n0 + files.length], ...(sc.tok ? { tok: sc.tok.concat(files.map(() => NS._tok())) } : {}), done: (sc.done || sc.files.map(() => true)).concat(files.map(() => false)),
+    ...(sc.fin ? { fin: sc.fin.concat(files.map(() => false)) } : {}), ...(sc.er ? { er: sc.er.concat(files.map(() => null)) } : {}) };
   NS.Viewer?.dropSrc?.(id);
   await A.updateEntry(id, { scan });
   NS.Lib?.showEp?.(id);
@@ -611,6 +620,8 @@ function mergeInto(o, files, r){
   sc.pages = [sc.pages?.[0] || 1, off + got.length];
   if (sc.tok) sc.tok = sc.tok.concat(got.map(() => NS._tok()));
   if (sc.done) sc.done = sc.done.concat(got.map(() => true));
+  if (sc.fin) sc.fin = sc.fin.concat(got.map(() => false));
+  if (sc.er) sc.er = sc.er.concat(got.map(() => null));
   if (held.has(p.id)) held.get(p.id).push(...got);
   api.touch();
   NS.Viewer?.reload ? NS.Viewer.reload(off + 1) : NS.Viewer?.show();   // 원본 목록이 늘었으니 다시 열고, 붙인 첫 쪽으로

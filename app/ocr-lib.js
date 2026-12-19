@@ -754,7 +754,7 @@ function popMenu(anchor, items){
 const titleOf = (series, ep) => `${series} ${ep}`.trim();
 async function renameEp(e){
   const ep = await api().promptBox(L('화 이름 바꾸기', 'Rename episode'), e.ep || ''); if (!ep || ep === e.ep) return;
-  await api().updateEntry(e.id, { ep, title: titleOf(e.series, ep) });
+  await relocate(e.id, { ep, title: titleOf(e.series, ep) }, e.series, ep);
 }
 async function moveEp(e){
   const names = groups().list.map(([n]) => n);
@@ -858,7 +858,8 @@ async function renameSeries(name){
   const nn = await api().promptBox(L('작품 이름 바꾸기', 'Rename series'), name); if (!nn || nn === name) return;
   const st = api().settings; if ((st.libSeries || []).includes(name)) { st.libSeries = st.libSeries.map(n => n === name ? nn : n); api().saveSettings(); }
   if (st.libDone?.[name]) { st.libDone = { ...st.libDone, [nn]: true }; delete st.libDone[name]; api().saveSettings(); }
-  for (const e of groups().series.get(name) || []) await api().updateEntry(e.id, { series: nn, title: e.title === titleOf(name, e.ep) ? titleOf(nn, e.ep) : e.title });
+  // 쪽 그림 폴더도 새 작품 이름 폴더로 옮긴다 (서재 밖 원본 폴더는 그대로)
+  for (const e of groups().series.get(name) || []) await relocate(e.id, { series: nn, title: e.title === titleOf(name, e.ep) ? titleOf(nn, e.ep) : e.title }, nn, e.ep || e.title);
   cur = nn; api().refreshLib();
 }
 async function removeEp(e){ return trashEps([e.id]); }
@@ -1276,7 +1277,7 @@ async function goFrom(to, s, id){
   if (to === 'ep' && id) return showEp(id);
   go(to, s);
 }
-function showEp(id){ const e = entry(id); if (!e) return; cur = e.series || null; curEp = id; refreshEp(); }
+function showEp(id){ const e = entry(id); if (!e) return; inTrash = false; cur = e.series || null; curEp = id; refreshEp(); }
 NS.Lib = { setFinPages, setErasePages, aiPut, go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
 // 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
 setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
