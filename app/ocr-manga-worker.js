@@ -181,7 +181,6 @@ async function read(bm, b){
 
 // ---------- 글자 지우기 ----------
 // boxes: 지울 글자 덩어리들 (쪽 그림의 픽셀 좌표 [x0, y0, x1, y1]). 검출기의 글자 지도 가운데 이 상자 안의 것만 지운다.
-// 덩어리 둘레가 한 가지 색(흰 말풍선 등)이면 그 색으로 바로 채우고, 그림 위의 글자만 지우기 모델(LaMa)로 메운다.
 const LAMA = 512;
 // 고르지 않은 바탕을 AI 없이 빠르게 메우기: 둘레 색을 안쪽으로 번지게 (push-pull, 몇 ms)
 function pushPull(d, M, W, x0, y0, x1, y1){
@@ -223,8 +222,7 @@ function grow(M, W, x0, y0, x1, y1, r){
     for (let y = 0; y < h; y++) { if (t[y * w + x]) last = y; if (y - last <= r) M[(y0 + y) * W + x0 + x] = 1; }
     last = 1e9; for (let y = h - 1; y >= 0; y--) { if (t[y * w + x]) last = y; if (last - y <= r) M[(y0 + y) * W + x0 + x] = 1; } }
 }
-// useAi: 그림 위 글자를 지우기 모델(LaMa)로 되살려 메운다. 끄면 글자만 빠르게 지운다 (둘레 색으로)
-// 쪽마다 검출기의 글자 지도를 기억해 둔다 (같은 쪽을 다시 지울 때 — AI 채우기 켜기·상자 고치기 — 검출기를 다시 돌리지 않는다)
+// 쪽마다 검출기의 글자 지도를 기억해 둔다 (같은 쪽을 다시 지울 때 — 상자 고치기 등 — 검출기를 다시 돌리지 않는다)
 const masks = new Map();
 async function maskOf(bm, mk){
   const hit = mk && masks.get(mk); if (hit) { masks.delete(mk); masks.set(mk, hit); return hit; }
@@ -232,7 +230,8 @@ async function maskOf(bm, mk){
   if (mk) { masks.set(mk, v); while (masks.size > 12) masks.delete(masks.keys().next().value); }
   return v;
 }
-async function erase(bm, boxes, useAi, mk){
+// 원래 글자만 지운다: 고른 바탕은 평균 색, 그림 위는 둘레 색을 번지게 (지우기 모델은 AI 지우개에서만 쓴다)
+async function erase(bm, boxes, mk){
   const t0 = Date.now(), W = bm.width, H = bm.height, gr = Math.max(1, Math.round(Math.max(W, H) / 900));
   const { mask: seg, sc } = await maskOf(bm, mk);
   const pc = new OffscreenCanvas(W, H), px = pc.getContext('2d', { willReadFrequently: true });
@@ -240,7 +239,7 @@ async function erase(bm, boxes, useAi, mk){
   const img = px.getImageData(0, 0, W, H), d = img.data, N = DET;
   const M = new Uint8Array(W * H);
   const lum = o => d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114;
-  let flat = 0, ai = 0, rough = 0;
+  let flat = 0, rough = 0;
   for (const bx of boxes) {
     const bw = bx[2] - bx[0], bh = bx[3] - bx[1], g = Math.round(Math.max(bw, bh) * 0.03) + 2;
     const x0 = Math.max(0, Math.floor(bx[0] - g)), y0 = Math.max(0, Math.floor(bx[1] - g)), x1 = Math.min(W, Math.ceil(bx[2] + g)), y1 = Math.min(H, Math.ceil(bx[3] + g));
@@ -268,42 +267,14 @@ async function erase(bm, boxes, useAi, mk){
     }
     if (!cnt) continue;
     const sd = Math.sqrt(Math.max(0, sll / cnt - (sl / cnt) ** 2));
-    if (sd >= 9 && !(useAi && lama)) { rough++; pushPull(d, M, W, x0, y0, x1, y1); continue; }   // 그림 위 글자: 빠르게 둘레 색으로 (AI 채우기는 따로)
-    if (sd < 9) {
-      // 고른 바탕: 둘레의 평균 색으로 채운다
-      const c0 = s0 / cnt, c1 = s1 / cnt, c2 = s2 / cnt;
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (M[i]) { const o = i * 4; d[o] = c0; d[o + 1] = c1; d[o + 2] = c2; } }
-      flat++; continue;
-    }
-    // 3) 그림 위의 글자: 둘레를 넉넉히 넣은 정사각형을 512 로 줄여 LaMa 에 넣고, 글자 자리만 바꿔 넣는다
-    ai++;
-    let S = Math.round(Math.max(x1 - x0, y1 - y0) * 1.6 + 32); S = Math.min(S, Math.max(W, H));
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const sx = Math.round(Math.min(Math.max(0, cx - S / 2), Math.max(0, W - S))), sy = Math.round(Math.min(Math.max(0, cy - S / 2), Math.max(0, H - S)));
-    const sw = Math.min(S, W - sx), sh = Math.min(S, H - sy);
-    px.putImageData(img, 0, 0, sx, sy, sw, sh);
-    const c = new OffscreenCanvas(LAMA, LAMA), cx2 = c.getContext('2d', { willReadFrequently: true });
-    cx2.imageSmoothingQuality = 'high'; cx2.drawImage(pc, sx, sy, sw, sh, 0, 0, LAMA, LAMA);
-    const p = cx2.getImageData(0, 0, LAMA, LAMA).data, nn = LAMA * LAMA, f = new Float32Array(3 * nn), m = new Float32Array(nn);
-    for (let i = 0; i < nn; i++) {
-      f[i] = p[i * 4] / 255; f[nn + i] = p[i * 4 + 1] / 255; f[2 * nn + i] = p[i * 4 + 2] / 255;
-      const X = sx + ((i % LAMA) + 0.5) * sw / LAMA, Y = sy + (((i / LAMA) | 0) + 0.5) * sh / LAMA;
-      m[i] = M[(Y | 0) * W + (X | 0)] ? 1 : 0;
-    }
-    const ort = self.ort;
-    const out = await lama.run({ [lama.inputNames[0]]: new ort.Tensor('float32', f, [1, 3, LAMA, LAMA]), [lama.inputNames[1]]: new ort.Tensor('float32', m, [1, 1, LAMA, LAMA]) });
-    const o = out[lama.outputNames[0]].data, k255 = o.length && Math.max(o[0], o[nn], o[nn * 2]) > 2 ? 1 : 255;
-    const oi = cx2.createImageData(LAMA, LAMA);
-    for (let i = 0; i < nn; i++) { oi.data[i * 4] = o[i] * k255; oi.data[i * 4 + 1] = o[nn + i] * k255; oi.data[i * 4 + 2] = o[2 * nn + i] * k255; oi.data[i * 4 + 3] = 255; }
-    for (const t of Object.values(out)) { try { t.dispose?.(); } catch {} }
-    cx2.putImageData(oi, 0, 0);
-    const back = new OffscreenCanvas(sw, sh), bx2 = back.getContext('2d', { willReadFrequently: true });
-    bx2.imageSmoothingQuality = 'high'; bx2.drawImage(c, 0, 0, LAMA, LAMA, 0, 0, sw, sh);
-    const r = bx2.getImageData(0, 0, sw, sh).data;
-    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) { const i = (sy + y) * W + sx + x; if (M[i]) { const a = i * 4, b = (y * sw + x) * 4; d[a] = r[b]; d[a + 1] = r[b + 1]; d[a + 2] = r[b + 2]; } }
+    if (sd >= 9) { rough++; pushPull(d, M, W, x0, y0, x1, y1); continue; }   // 그림 위 글자: 둘레 색을 안쪽으로 번지게
+    // 고른 바탕: 둘레의 평균 색으로 채운다
+    const c0 = s0 / cnt, c1 = s1 / cnt, c2 = s2 / cnt;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (M[i]) { const o = i * 4; d[o] = c0; d[o + 1] = c1; d[o + 2] = c2; } }
+    flat++;
   }
   px.putImageData(img, 0, 0);
-  return { bitmap: pc.transferToImageBitmap(), flat, ai, rough, ms: Date.now() - t0 };
+  return { bitmap: pc.transferToImageBitmap(), flat, rough, ms: Date.now() - t0 };
 }
 
 // ---------- AI 지우개: 붓으로 칠한 곳(mask)을 둘레 그림으로 메운다 ----------
@@ -331,7 +302,7 @@ async function fill(bm, mk){
 }
 
 self.onmessage = async ev => {
-  const { id, op, bitmap, wantText, rtl, need, urls, boxes, mask, ai, mk } = ev.data;
+  const { id, op, bitmap, wantText, rtl, need, urls, boxes, mask, mk } = ev.data;
   try {
     if (op === 'fill') {
       const r = await fill(bitmap, mask);
@@ -345,7 +316,7 @@ self.onmessage = async ev => {
       return self.postMessage({ id, ok: true, result: { ...r, ep } });
     }
     if (op === 'erase') {
-      const r = await erase(bitmap, boxes, !!ai, mk);
+      const r = await erase(bitmap, boxes, mk);
       bitmap.close?.();
       return self.postMessage({ id, ok: true, result: { ...r, ep } }, [r.bitmap]);
     }

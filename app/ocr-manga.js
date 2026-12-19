@@ -182,17 +182,20 @@ function toProject(pages){
 // 하나를 띄워 두고 일을 차례로 맡긴다. 필요한 모델은 처음 쓸 때 더 불러온다.
 // 일마다 우선순위가 있다: 손으로 한 일(AI 지우개·고른 곳 읽기) 2 > 보고 있는 쪽 지우기 1 > 미리 지워 두기 0.
 // 그래서 뒤에서 미리 지우는 일이 쌓여 있어도 방금 칠한 AI 지우개가 먼저 돈다.
+// 작업자가 멈추면(가끔 첫 계산이 끝나지 않는 일이 있다) 정해 둔 시간 뒤 작업자를 새로 띄우고 그 일을 한 번 더 한다.
 let tool = null;
-function toolCall(need, urls, op, data, transfer, pri = 1){
+const after = (p, ms) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); }); });
+function toolCall(need, urls, op, make, pri = 1, limit = 60000){
   if (!tool) tool = { w: startWorker(), q: [], busy: false, need: {}, ready: false };
   const t = tool;
   return new Promise((res, rej) => {
-    const job = { pri, res, rej, run: async () => {
+    const job = { pri, res, rej, tries: 0, run: async () => {
       if (!t.ready || Object.keys(need).some(k => need[k] && !t.need[k])) {
-        try { await t.w.call('init', { need, urls }); } catch (e) { throw explain(e); }
+        try { await after(t.w.call('init', { need, urls }), 240000); } catch (e) { throw e.message === 'timeout' ? e : explain(e); }
         Object.assign(t.need, need); t.ready = true;
       }
-      return t.w.call(op, data(), transfer?.());
+      const { msg, transfer } = await make();
+      return after(t.w.call(op, msg, transfer), limit);
     } };
     let i = t.q.findIndex(j => j.pri < pri); if (i < 0) i = t.q.length;
     t.q.splice(i, 0, job); pump(t);
@@ -200,23 +203,34 @@ function toolCall(need, urls, op, data, transfer, pri = 1){
 }
 async function pump(t){
   if (t.busy) return; t.busy = true;
-  while (t.q.length && tool === t) { const j = t.q.shift(); try { j.res(await j.run()); } catch (e) { j.rej(e); } }
+  while (t.q.length && tool === t) {
+    const j = t.q.shift();
+    try { j.res(await j.run()); }
+    catch (e) {
+      if (e.message === 'timeout' && tool === t && j.tries++ < 1) {     // 멈춘 작업자를 버리고 새로 띄워 다시
+        t.w.stop(); t.w = startWorker(); t.need = {}; t.ready = false; t.q.unshift(j); continue;
+      }
+      j.rej(e.message === 'timeout' ? new Error(L('작업이 너무 오래 걸려 멈췄습니다. 다시 해 보세요.', 'The task took too long and was stopped. Please try again.')) : e);
+    }
+  }
   t.busy = false;
 }
-// boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]. ai: 그림 위 글자를 지우기 모델로 되살려 메운다 (느리다). 끄면 글자만 빠르게
+// 그림을 미리 떠 두고(쪽을 넘겨 원본 캔버스를 비워도 되게), 다시 할 때만 새로 뜬다
+const snap = async canvas => { let bm = await createImageBitmap(canvas); return async () => { const b = bm || await createImageBitmap(canvas); bm = null; return b; }; };
+// boxes 는 쪽 그림 픽셀 좌표 [x0, y0, x1, y1]. 원래 글자만 지운다
 async function erasePage(canvas, boxes, urls, opts = {}){
-  const bm = await createImageBitmap(canvas), ai = !!opts.ai;
-  return toolCall(ai ? { erase: true } : {}, urls, 'erase', () => ({ bitmap: bm, boxes, ai, mk: opts.mk }), () => [bm], opts.pri ?? 1);
+  const get = await snap(canvas);
+  return toolCall({}, urls, 'erase', async () => { const bm = await get(); return { msg: { bitmap: bm, boxes, mk: opts.mk }, transfer: [bm] }; }, opts.pri ?? 1, 60000);
 }
 // 잘라 낸 그림 하나를 일본어 만화 글자로 읽는다 (manga-ocr)
 async function readCrop(canvas, urls){
-  const bm = await createImageBitmap(canvas);
-  return toolCall({ ocr: true }, urls, 'read', () => ({ bitmap: bm }), () => [bm], 2);
+  const get = await snap(canvas);
+  return toolCall({ ocr: true }, urls, 'read', async () => { const bm = await get(); return { msg: { bitmap: bm }, transfer: [bm] }; }, 2, 60000);
 }
 // AI 지우개: 잘라 낸 그림과 칠한 자리(같은 크기)를 넣으면 메운 그림을 돌려준다
 async function inpaint(canvas, maskCanvas, urls){
-  const bm = await createImageBitmap(canvas), mk = await createImageBitmap(maskCanvas);
-  return toolCall({ erase: true }, urls, 'fill', () => ({ bitmap: bm, mask: mk }), () => [bm, mk], 2);
+  const g1 = await snap(canvas), g2 = await snap(maskCanvas);
+  return toolCall({ erase: true }, urls, 'fill', async () => { const bm = await g1(), mk = await g2(); return { msg: { bitmap: bm, mask: mk }, transfer: [bm, mk] }; }, 2, 120000);
 }
 function stopEraser(){
   const t = tool; tool = null; if (!t) return;

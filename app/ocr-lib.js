@@ -133,7 +133,8 @@ async function renderEp(el, e){
       <button class="btn line lb-sm" data-lb="ocr" title="${esc(L('고른 쪽(없으면 아직 읽지 않은 쪽 전부)의 글자를 인식합니다', 'Recognize text on the selected pages (or every page not read yet)'))}">🔍 ${L('글자 인식', 'Recognize')}</button>
       <button class="btn line lb-sm" data-lb="copySrc" title="${esc(L('이 화의 원문을 [쪽-번호] 를 붙여 한꺼번에 복사합니다 (고른 쪽이 있으면 그 쪽만)', 'Copy all source text with [page-number] tags'))}">📋 ${L('원문 복사', 'Copy source')}</button>
       <button class="btn line lb-sm" data-lb="pasteTr" title="${esc(L('[쪽-번호] 가 붙은 번역을 붙여 넣으면 같은 번호의 말풍선에 들어갑니다', 'Paste translations tagged [page-number] into the matching bubbles'))}">📥 ${L('번역 붙여넣기', 'Paste translation')}</button>
-      <button class="btn line lb-sm" data-lb="aiTr" title="${esc(L('고른 쪽(없으면 전체)을 글자 인식이 안 됐으면 먼저 읽고, AI로 번역합니다', 'Recognize (if needed) and AI-translate the selected pages, or all'))}">✨ ${L('인식+AI 번역', 'Recognize + AI translate')}</button>
+      <button class="btn line lb-sm" data-lb="eraseTx" title="${esc(L('고른 쪽(없으면 전체)의 원래 대사만 지웁니다. 글자 인식이 안 된 쪽은 먼저 읽습니다. 번역은 넣지 않습니다.', 'Erase only the original dialogue on the selected pages (or all). Nothing is placed.'))}">🧽 ${L('대사 지우기', 'Erase dialogue')}</button>
+      <button class="btn line lb-sm" data-lb="aiTr" title="${esc(L('고른 쪽(없으면 전체)의 대사를 지우고 AI로 번역해 말풍선 자리에 넣습니다 (글자 인식이 안 됐으면 먼저 읽습니다)', 'Erase, AI-translate and place the dialogue on the selected pages (or all)'))}">✨ ${L('AI 번역해서 넣기', 'AI translate & place')}</button>
       <span class="lb-dim lb-hint">${L('Ctrl+클릭이나 빈 곳에서 끌어서 쪽을 고르면 고른 쪽만 · 그다음 각 쪽을 열어 다듬기', 'Select pages (Ctrl+click or drag a box) to limit to them')}</span></div>
     <div class="lb-sum"><span>${e.pages || 0}${L('쪽', ' pages')}${e.todo ? ` · <b style="color:var(--amber)">${L(`인식 전 ${e.todo}쪽`, `${e.todo} not read`)}</b>` : ''} · ${e.total}${L('개 말풍선', ' bubbles')} · ${L('번역', 'Translated')} <b>${pe}%</b>${isDone(e) ? ` · <b style="color:var(--teal)">✓ ${L('완료', 'Done')}</b>` : ''}</span>${bar(e.counts, e.total)}</div>
     <div class="lb-pgv" id="lbPgv" data-id="${esc(e.id)}"><div class="lb-empty">${L('쪽 그림을 읽는 중…', 'Loading pages…')}</div></div>`;
@@ -143,13 +144,13 @@ async function renderEp(el, e){
   if (curEp !== e.id || !el.querySelector('#lbPgv')) return;
   const files = p?.scan?.files || [], L0 = p?.scan?.L || [], per = new Map();
   for (const x of p?.segs || []) { const pg = x.ln && L0[x.ln[0]]?.[0]; if (!pg) continue; const c = per.get(pg) || [0, 0]; c[0]++; if ((x.t || '').trim()) c[1]++; per.set(pg, c); }
-  const done = p?.scan?.done, fin = p?.scan?.fin || [];
+  const done = p?.scan?.done, fin = p?.scan?.fin || [], er = p?.scan?.er || [];
   $('#lbPgv', el).innerHTML = files.length ? `<div class="lb-pgs lb-pgs-v">${files.map((f, i) => {
     const c = per.get(i + 1) || [0, 0], w = c[0] ? c[1] / c[0] * 100 : 100;
     if (fin[i]) return `<button class="lb-pg lb-pgfin" data-lb="openPg" data-pg="${i + 1}" data-selk="${i + 1}" draggable="true" title="${esc(L('✔ 끝냄 — 다 된 쪽 (오른쪽 클릭으로 풀기)', '✔ Finished — right-click to unmark'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false"><span class="lb-pgfb">✔ ${L('끝냄', 'Finished')}</span></div>
       <span><b title="${esc(f.split(/[\\/]/).pop())}">${esc(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))}</b> <small>✔ ${L('끝냄', 'finished')}</small></span>
       <div class="lb-bar lb-pgbar"><span style="width:100%;background:var(--teal)"></span></div></button>`;
-    return `<button class="lb-pg" data-lb="openPg" data-pg="${i + 1}" data-selk="${i + 1}" draggable="true" title="${esc(L('클릭: 뷰어에서 열기 · 끌기: 순서 바꾸기 · 오른쪽 클릭: 이름·번호 바꾸기', 'Click: open · Drag: reorder · Right-click: rename / renumber'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false"></div>
+    return `<button class="lb-pg${er[i] === 1 ? ' lb-pger' : ''}" data-lb="openPg" data-pg="${i + 1}" data-selk="${i + 1}" draggable="true" title="${esc(L('클릭: 뷰어에서 열기 · 끌기: 순서 바꾸기 · 오른쪽 클릭: 이름·번호 바꾸기', 'Click: open · Drag: reorder · Right-click: rename / renumber'))}"><div class="lb-pi"><img data-cover="${esc(f)}" alt="" draggable="false">${er[i] === 1 ? `<span class="lb-pgeb">🧽 ${L('지움', 'Erased')}</span>` : ''}</div>
       <span><b title="${esc(f.split(/[\\/]/).pop())}">${esc(f.split(/[\\/]/).pop().replace(/\.[^.]+$/, ''))}</b> <small>${done && !done[i] ? `<i class="lb-tag none">${L('인식 전', 'not read')}</i>` : c[0] ? L(`말풍선 ${c[0]} · 번역 ${c[1]}`, `${c[1]}/${c[0]}`) : L('말풍선 없음', 'no bubbles')}</small></span>
       <div class="lb-bar lb-pgbar"><span style="width:${done && !done[i] ? 0 : w.toFixed(1)}%;background:${c[0] && c[1] < c[0] ? 'var(--amber)' : 'var(--teal)'}"></span></div></button>`;
   }).join('')}</div>` : `<div class="lb-empty">${L('쪽 그림이 없습니다.', 'No pages.')}</div>`;
@@ -172,6 +173,42 @@ async function setFinPages(id, pgs, on){
   if (!NS.Viewer?.isOpen?.()) redrawEp(); NS.Viewer?.syncFin?.();
   return fin;
 }
+// 🧽 대사 지우기: 고른 쪽의 원래 대사만 지운다 (scan.er[쪽] = 1 지움 · 0 되살림). 글자 인식이 안 된 쪽은 먼저 읽는다
+// 번역은 넣지 않는다 — 직접 쓰거나 ‘AI 번역해서 넣기’로
+async function setErasePages(id, pgs, on, quiet){
+  const A = api(); let p = await A.readEntry(id); if (!p?.scan?.files) return;
+  if (on) {
+    const undone = pgs.filter(pg => p.scan.done && p.scan.done[pg - 1] === false);
+    if (undone.length && !await NS._ocrPages(id, undone)) return;
+  }
+  const pr = A.state().proj, isOpen = pr?.id === id && pr.scan, sc = isOpen ? pr.scan : (await A.readEntry(id)).scan;
+  const n = sc.files.length, er = Array.from({ length: n }, (_, k) => { const v = sc.er?.[k]; return v === 1 || v === 0 ? v : null; });
+  for (const pg of pgs) if (pg >= 1 && pg <= n) er[pg - 1] = on ? 1 : 0;
+  if (isOpen) {                                                    // 열려 있는 화: 되돌리기(Ctrl+Z)로 되돌린다
+    const old = sc.er ? sc.er.slice() : undefined;
+    const put = v => { if (pr.scan) { if (v) pr.scan.er = v; else delete pr.scan.er; } NS.Viewer?.syncErase?.(); };
+    A.commit(on ? L('대사 지우기', 'Erase dialogue') : L('대사 되살리기', 'Restore dialogue'), tx => tx.fn(() => put(er), () => put(old)));
+  }
+  else await A.updateEntry(id, { scan: { ...sc, er } });
+  if (!quiet) A.toast(on ? L(`${pgs.length}쪽의 대사를 지웠습니다. 번역은 직접 쓰거나 ‘AI 번역해서 넣기’를 누르세요.`, `Erased the dialogue on ${pgs.length} page(s).`) : L(`${pgs.length}쪽의 대사를 되살렸습니다.`, `Restored the dialogue on ${pgs.length} page(s).`), 'ok', 5000);
+  if (!NS.Viewer?.isOpen?.()) redrawEp();
+  return er;
+}
+// ✨ AI 번역해서 넣기: (인식 전이면 읽고) 대사를 지우고, 아직 번역 안 한 말풍선을 AI로 번역해 그 자리에 얹는다
+async function aiPut(id, pgs){
+  const A = api(); let p = await A.readEntry(id); if (!p?.scan) return;
+  const undone = pgs.filter(pg => p.scan.done && p.scan.done[pg - 1] === false);
+  if (undone.length && !await NS._ocrPages(id, undone)) return;
+  if (A.state().proj?.id !== id) await A.openLib(id);
+  p = A.state().proj; if (p?.id !== id) return;
+  await setErasePages(id, pgs, true, true);
+  NS.Viewer?.overlayOn?.();
+  const want = new Set(pgs), L0 = p.scan.L;
+  const idx = p.segs.map((x, i) => (x.ln && want.has(L0[x.ln[0]]?.[0]) && !x.st && (x.s || '').trim() ? i : -1)).filter(i => i >= 0);
+  if (!NS.Viewer?.isOpen?.() || NS.Viewer._state().page !== pgs[0]) NS.Viewer?.isOpen?.() ? NS.Viewer.reload(pgs[0]) : (NS.Viewer?.show(), NS.Viewer?.reload?.(pgs[0]));
+  if (!idx.length) return A.toast(L('대사를 지웠습니다. 번역할 말풍선은 없습니다 (이미 번역됐거나 글자를 찾지 못했습니다).', 'Erased. Nothing left to translate on those pages.'), 'ok', 6000);
+  A.translate(idx);
+}
 // ---------- 화 폴더 안 쪽 정리: 오른쪽 클릭 메뉴 · 끌어서 순서 바꾸기 ----------
 function pageGrid(el, e, n){
   const g = el.querySelector('#lbPgv .lb-pgs'); if (!g) return;
@@ -185,7 +222,9 @@ function pageGrid(el, e, n){
       const grp = sel.keys().map(k => +k - 1), m = grp.length, at0 = { getBoundingClientRect: () => ({ right: ev.clientX + 1, bottom: ev.clientY, left: ev.clientX, top: ev.clientY }) };
       return popMenu(at0, [
         [L(`고른 ${m}쪽 글자 인식`, `Recognize ${m} pages`), () => { sel.clear(); NS._ocrPages(e.id, grp.map(k => k + 1)); }],
-        [L(`고른 ${m}쪽 인식+AI 번역`, `Recognize + AI-translate ${m} pages`), () => aiTranslate(e.id)],
+        [L(`고른 ${m}쪽 🧽 대사 지우기`, `Erase dialogue on ${m} pages`), () => { sel.clear(); setErasePages(e.id, grp.map(k => k + 1), true); }],
+        [L(`고른 ${m}쪽 ✨ AI 번역해서 넣기`, `AI translate & place on ${m} pages`), () => aiTranslate(e.id)],
+        [L(`고른 ${m}쪽 대사 되살리기`, `Restore dialogue on ${m} pages`), () => { sel.clear(); setErasePages(e.id, grp.map(k => k + 1), false); }],
         [L(`고른 ${m}쪽 ✔ 끝냄으로`, `Mark ${m} pages finished`), () => { sel.clear(); setFinPages(e.id, grp.map(k => k + 1), true); }],
         [L(`고른 ${m}쪽 끝냄 풀기`, `Unmark ${m} pages`), () => { sel.clear(); setFinPages(e.id, grp.map(k => k + 1), false); }],
         [L(`고른 ${m}쪽 맨 앞으로`, `Move ${m} pages to the front`), () => { sel.clear(); rewritePages(e.id, moveBlock(n, grp, 0)); }],
@@ -200,7 +239,8 @@ function pageGrid(el, e, n){
     const items = [
       [isFinPg ? L('✔ 끝냄 풀기', 'Unmark finished') : L('✔ 끝냄 (다 된 쪽으로)', 'Mark finished'), () => setFinPages(e.id, [i + 1], !isFinPg)],
       [L('이 쪽 글자 인식', 'Recognize this page'), () => NS._ocrPages(e.id, [i + 1])],
-      [L('이 쪽 인식+AI 번역', 'Recognize + AI-translate this page'), () => { sel?.clear(); sel?.set.add(String(i + 1)); aiTranslate(e.id); }],
+      b.classList.contains('lb-pger') ? [L('↺ 이 쪽 대사 되살리기', 'Restore dialogue on this page'), () => setErasePages(e.id, [i + 1], false)] : [L('🧽 이 쪽 대사 지우기', 'Erase dialogue on this page'), () => setErasePages(e.id, [i + 1], true)],
+      [L('✨ 이 쪽 AI 번역해서 넣기', 'AI translate & place on this page'), () => aiPut(e.id, [i + 1])],
       [L('이름(번호) 바꾸기…', 'Rename / renumber…'), () => renamePage(e, i, n)],
       ...(i > 0 ? [[L('맨 앞으로', 'Move to first'), () => move(0)], [L('한 칸 앞으로', 'Move earlier'), () => move(i - 1)]] : []),
       ...(i < n - 1 ? [[L('한 칸 뒤로', 'Move later'), () => move(i + 1)], [L('맨 뒤로', 'Move to last'), () => move(n - 1)]] : []),
@@ -269,7 +309,7 @@ async function rewritePages(id, o, msg){
     const files = out;
     const tok = o.map(old => sc.tok?.[old] ?? String(old + 1));
     const names = o.map(old => sc.names?.[old] || '');
-    const doneArr = sc.done ? o.map(old => sc.done[old] !== false) : undefined, finArr = sc.fin ? o.map(old => !!sc.fin[old]) : undefined;
+    const doneArr = sc.done ? o.map(old => sc.done[old] !== false) : undefined, finArr = sc.fin ? o.map(old => !!sc.fin[old]) : undefined, erArr = sc.er ? o.map(old => (v => v === 1 || v === 0 ? v : null)(sc.er[old])) : undefined;
     const mapPg = pg => neu.has(pg - 1) ? neu.get(pg - 1) + 1 : 0;
     // 글자 칸: 빠진 쪽의 칸은 버리고 새 번호 순서로 다시 줄 세운다
     const keepL = sc.L.map((l, k) => [k, l]).filter(([, l]) => mapPg(l[0])).map(([k, l]) => [k, [mapPg(l[0]), ...l.slice(1)]]);
@@ -278,7 +318,7 @@ async function rewritePages(id, o, msg){
     const segs = p.segs.filter(x => !x.ln || li.has(x.ln[0])).map(x => x.ln ? { ...x, ln: [li.get(x.ln[0]), li.get(x.ln[1]) ?? li.get(x.ln[0])] } : x);
     segs.sort((a, b) => (a.ln ? keepL[a.ln[0]][1][0] : 1e9) - (b.ln ? keepL[b.ln[0]][1][0] : 1e9));   // 쪽 순서대로 (같은 쪽 안은 원래 순서)
     const draw = {}; for (const [pg, d] of Object.entries(sc.draw || {})) { const q = mapPg(+pg); if (q) draw[q] = d; }
-    const scan = { ...sc, files, names, tok, L: keepL.map(x => x[1]), draw, pages: [1, o.length], ...(doneArr ? { done: doneArr } : {}), ...(finArr ? { fin: finArr } : {}) };
+    const scan = { ...sc, files, names, tok, L: keepL.map(x => x[1]), draw, pages: [1, o.length], ...(doneArr ? { done: doneArr } : {}), ...(finArr ? { fin: finArr } : {}), ...(erArr ? { er: erArr } : {}) };
     thumbs.clear();
     NS.Viewer?.dropSrc?.(id);
     await A.updateEntry(id, { segs, scan });
@@ -291,18 +331,16 @@ const refreshEp = () => { if (homeEl && document.body.contains(homeEl)) renderHo
 const redrawEp = () => { if (homeEl && document.body.contains(homeEl)) renderHome(homeEl); else api().refreshLib?.(); };
 // 고른 쪽(없으면 전체): 읽지 않은 쪽은 먼저 글자 인식 → 그 쪽들의 아직 번역 안 된 말풍선을 AI 번역 (뷰어에서 진행을 본다)
 async function aiTranslate(id){
-  const A = api(); let p = await A.readEntry(id); if (!p?.scan) return;
+  const A = api(), p = await A.readEntry(id); if (!p?.scan) return;
   const n = p.scan.files?.length || 0, pgs = sel?.size() ? sel.keys().map(Number) : [...Array(n).keys()].map(k => k + 1);
   sel?.clear();
-  const undone = pgs.filter(pg => p.scan.done && p.scan.done[pg - 1] === false);
-  if (undone.length && !await NS._ocrPages(id, undone)) return;
-  if (A.state().proj?.id !== id) await A.openLib(id);
-  p = A.state().proj; if (p?.id !== id) return;
-  const want = new Set(pgs), L0 = p.scan.L;
-  const idx = p.segs.map((x, i) => (x.ln && want.has(L0[x.ln[0]]?.[0]) && !x.st && (x.s || '').trim() ? i : -1)).filter(i => i >= 0);
-  NS.Viewer?.isOpen?.() ? NS.Viewer.reload(pgs[0]) : (NS.Viewer?.show(), NS.Viewer?.reload?.(pgs[0]));
-  if (!idx.length) return A.toast(L('번역할 말풍선이 없습니다 (이미 번역됐거나 글자를 찾지 못했습니다).', 'Nothing to translate on those pages.'), 'ok', 6000);
-  A.translate(idx);
+  return aiPut(id, pgs.sort((a, b) => a - b));
+}
+async function eraseSel(id){
+  const A = api(), p = await A.readEntry(id); if (!p?.scan) return;
+  const n = p.scan.files?.length || 0, pgs = sel?.size() ? sel.keys().map(Number) : [...Array(n).keys()].map(k => k + 1);
+  sel?.clear();
+  return setErasePages(id, pgs.sort((a, b) => a - b), true);
 }
 // ---------- 원문 한꺼번에 복사 · 번역 한꺼번에 붙여넣기 ----------
 // [001-01] 원문   ← 쪽-말풍선 번호. 번역을 같은 번호로 붙여 넣으면 그 말풍선에 들어간다
@@ -462,7 +500,7 @@ async function trashPages(id, pgs){
   if (pgs.length >= n) return A.toast(L('쪽을 모두 뺄 수는 없습니다. 화를 지우려면 ⋯ → 휴지통으로를 쓰세요.', 'You cannot remove every page.'), 'err');
   const pages = pgs.map(pg => {
     const li = sc.L.map((l, k) => l[0] === pg ? k : -1).filter(k => k >= 0), loc = new Map(li.map((k, j) => [k, j]));
-    return { pg, name: sc.names?.[pg - 1] || '', tok: sc.tok?.[pg - 1], done: sc.done ? sc.done[pg - 1] : true, fin: !!sc.fin?.[pg - 1], draw: sc.draw?.[pg] || null,
+    return { pg, name: sc.names?.[pg - 1] || '', tok: sc.tok?.[pg - 1], done: sc.done ? sc.done[pg - 1] : true, fin: !!sc.fin?.[pg - 1], er: sc.er?.[pg - 1] ?? null, draw: sc.draw?.[pg] || null,
       L: li.map(k => sc.L[k].slice(1)), segs: p.segs.filter(x => x.ln && sc.L[x.ln[0]]?.[0] === pg).map(x => ({ ...x, ln: [loc.get(x.ln[0]), loc.get(x.ln[1]) ?? loc.get(x.ln[0])] })) };
   });
   await N.libTrashPut(lib, { kind: 'pages', entryId: id, title: p.title, pages }, pgs.map(pg => sc.files[pg - 1]));
@@ -500,7 +538,8 @@ async function restoreTrash(item){
     });
     const scan = { ...sc, L: LL, draw, files: sc.files.concat(r.paths), names: (sc.names || []).concat(item.pages.map(q => q.name)), pages: [1, n0 + r.paths.length],
       ...(sc.tok ? { tok: sc.tok.concat(item.pages.map(q => q.tok || NS._tok())) } : {}), ...(sc.done ? { done: sc.done.concat(item.pages.map(q => q.done !== false)) } : {}),
-      ...(sc.fin || item.pages.some(q => q.fin) ? { fin: Array.from({ length: n0 }, (_, k) => !!sc.fin?.[k]).concat(item.pages.map(q => !!q.fin)) } : {}) };
+      ...(sc.fin || item.pages.some(q => q.fin) ? { fin: Array.from({ length: n0 }, (_, k) => !!sc.fin?.[k]).concat(item.pages.map(q => !!q.fin)) } : {}),
+      ...(sc.er || item.pages.some(q => q.er != null) ? { er: Array.from({ length: n0 }, (_, k) => sc.er?.[k] ?? null).concat(item.pages.map(q => q.er ?? null)) } : {}) };
     NS.Viewer?.dropSrc?.(e.id);
     await A.updateEntry(e.id, { segs, scan });
     const order = [...Array(n0).keys()];                           // 원래 번호 자리로
@@ -644,6 +683,7 @@ function bind(el){
       return renderHome(el);
     }
     if (k === 'aiTr') return aiTranslate(id);
+    if (k === 'eraseTx') return eraseSel(id);
     if (k === 'copySrc') return copySource(id);
     if (k === 'pasteTr') return pasteTranslation(id);
     if (k === 'openPg') { await openEp(id); if (api().state().proj?.id === id) NS.Viewer?.reload?.(+b.dataset.pg); return; }
@@ -798,6 +838,7 @@ async function mergeEp(srcId, dstId, quiet = false){
   const scan = { ...b.scan, L: b.scan.L.concat(a.scan.L.map(l => [l[0] - a0 + 1 + off, ...l.slice(1)])), files: b.scan.files.concat(nf), names: (b.scan.names || []).concat(a.scan.names || []), pages: [b.scan.pages?.[0] || 1, off + n], draw,
     ...(b.scan.done || a.scan.done ? { done: (b.scan.done || b.scan.files.map(() => true)).concat(a.scan.done || a.scan.files.map(() => true)) } : {}),
     ...(b.scan.fin || a.scan.fin ? { fin: Array.from({ length: off }, (_, k) => !!b.scan.fin?.[k]).concat(Array.from({ length: n }, (_, k) => !!a.scan.fin?.[k])) } : {}),
+    ...(b.scan.er || a.scan.er ? { er: Array.from({ length: off }, (_, k) => b.scan.er?.[k] ?? null).concat(Array.from({ length: n }, (_, k) => a.scan.er?.[k] ?? null)) } : {}),
     ...(b.scan.tok ? { tok: b.scan.tok.concat(a.scan.tok?.length === n ? a.scan.tok : nf.map(() => NS._tok())) } : {}) };
   const segs = b.segs.concat(a.segs.map(x => ({ ...x, id: rid(), ln: x.ln ? [x.ln[0] + L0, x.ln[1] + L0] : x.ln })));
   thumbs.clear();   NS.Viewer?.dropSrc?.(dstId); NS.Viewer?.dropSrc?.(srcId);
@@ -1168,6 +1209,7 @@ body.lb-marqing{user-select:none;cursor:default}
 .lb-epc.done{border-color:var(--teal)}
 .lb-epc .lb-more{position:absolute;right:6px;top:6px;background:rgba(255,255,255,.85);height:24px;padding:0 7px}
 .lb-pgfin{border-color:var(--teal)!important}.lb-pgfin .lb-pi{position:relative}
+.lb-pger .lb-pi{position:relative}.lb-pgeb{position:absolute;left:4px;bottom:4px;font-size:10.5px;padding:1px 6px;border-radius:8px;background:rgba(255,255,255,.92);color:var(--ink2);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .lb-pgfb{position:absolute;right:5px;bottom:5px;padding:1px 6px;border-radius:8px;background:var(--teal);color:#fff;font-size:11px;font-weight:700;line-height:17px}
 .lb-finb{position:absolute;right:6px;bottom:6px;padding:1px 7px;border-radius:9px;background:rgba(20,24,30,.78);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em;line-height:18px}
 .lb-finb-in{position:static;display:inline-block;background:var(--teal)}
@@ -1235,7 +1277,7 @@ async function goFrom(to, s, id){
   go(to, s);
 }
 function showEp(id){ const e = entry(id); if (!e) return; cur = e.series || null; curEp = id; refreshEp(); }
-NS.Lib = { setFinPages, go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
+NS.Lib = { setFinPages, setErasePages, aiPut, go, goFrom, dropFiles, showEp, refreshEp, trashEps, trashPages, renderHome, importNew, zip, pdf, openEp, exportEp };
 // 첫 화면이 먼저 그려졌으면 서재로 다시 그린다
 setTimeout(() => { if (api() && !api().state().proj) { const el = document.getElementById('recentWrap'); if (el) renderHome(el); } }, 0);
 })();
