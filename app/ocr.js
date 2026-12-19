@@ -534,7 +534,8 @@ async function addOnly(files, pre = {}){
   } catch (e) { api.toast(api.esc(e?.message || String(e)), 'err', 7000); return; }
   await api.home();
   NS.Lib?.showEp?.(p.id);
-  api.toast(L(`${files.length}쪽을 넣었습니다. 글자 인식은 쪽을 골라 ‘글자 인식’을 누르면 합니다.`, `Added ${files.length} page(s). Select pages and press “Recognize text” when you want.`), 'ok', 6000);
+  api.toast(L(`${files.length}쪽을 넣었습니다. 글자 인식을 바로 시작합니다.`, `Added ${files.length} page(s). Reading the text now.`), 'ok', 4000);
+  autoOcr(p.id, files.map((_, i) => i + 1));                       // 넣자마자 뒤에서 글자 인식
   return p;
 }
 async function appendOnly(id, files){
@@ -555,26 +556,93 @@ async function appendOnly(id, files){
   await A.updateEntry(id, { scan });
   NS.Lib?.showEp?.(id);
   A.toast(L(`${files.length}쪽을 ${String(n0 + 1).padStart(3, '0')}번부터 이어 넣었습니다.`, `Appended ${files.length} page(s).`), 'ok', 5000);
+  autoOcr(id, files.map((_, i) => n0 + i + 1));
 }
-// 고른 쪽만 글자 인식 (다시 읽으면 그 쪽의 말풍선을 새로 읽은 것으로 바꾼다; 직접 만든 글상자는 그대로)
-async function ocrPages(id, pgs){
-  await api.openLib(id);
-  const p = api.state().proj; if (p?.id !== id) return;
-  const sc = p.scan; if (sc?.kind !== 'img') return api.toast(L('그림으로 만든 화에서만 됩니다.', 'Only for comics made from images.'), 'err');
-  pgs = [...new Set(pgs)].filter(pg => pg >= 1 && pg <= sc.files.length).sort((a, b) => a - b);
-  if (!pgs.length) return;
-  const pgOf = x => x.ln && sc.L[x.ln[0]]?.[0];
-  const tr = pgs.filter(pg => p.segs.some(x => !x.free && pgOf(x) === pg && (x.t || '').trim()));
-  if (tr.length && !await api.confirmBox(L('다시 글자 인식', 'Recognize again'), L(`${tr.map(n => String(n).padStart(3, '0')).join(', ')}쪽에는 번역한 말풍선이 있습니다. 다시 읽으면 그 쪽의 말풍선과 번역이 새로 읽은 것으로 바뀝니다. 계속할까요?`, `Pages ${tr.join(', ')} already have translations. Recognizing again replaces their bubbles. Continue?`), L('다시 읽기', 'Recognize'), true)) return;
-  const src = imageSource(pgs.map(pg => async () => new Blob([(await api.Native.readPath(sc.files[pg - 1])).data])));
-  return run([], 'img', src, { mode: 'manga', title: p.title, lang: p.srcLang, tgt: p.tgtLang, rtl: !!sc.rtl, pages: pgs.map((_, i) => i + 1), ocrInto: { id, pgs } });
+// ---------- 글자 인식: 뒤에서 자동으로 ----------
+// 그림을 넣으면 바로, 대사 지우기·AI 넣기·다시 인식을 누르면 그 쪽을 — 창으로 막지 않고 뒤에서 한 쪽씩 읽어 바로 넣는다.
+// 쪽은 번호가 아니라 tok(없으면 파일 경로)으로 기억한다: 읽는 도중 쪽 순서를 바꾸거나 빼도 맞는 쪽에 들어간다.
+const keyOf = (sc, i) => sc.tok?.[i] ?? sc.files[i];
+const idxOf = (sc, key) => { const k = sc.tok ? sc.tok.indexOf(key) : -1; return k >= 0 ? k : sc.files.indexOf(key); };
+const ocrPend = new Map();          // 'id|key' → Promise<boolean>
+const ocrJobs = []; let ocrNow = null, ocrChip = null;
+const entryOf = async id => { const o = api.state().proj; return o?.id === id ? o : await api.readEntry(id); };
+function autoOcr(id, pgs, { force = false } = {}){
+  return (async () => {
+    const p = await entryOf(id), sc = p?.scan; if (!sc || sc.kind !== 'img') return false;
+    const keys = [...new Set(pgs)].filter(pg => pg >= 1 && pg <= sc.files.length && (force || (sc.done && sc.done[pg - 1] === false))).map(pg => keyOf(sc, pg - 1));
+    const waits = [], fresh = [];
+    for (const k of keys) {
+      const w = ocrPend.get(id + '|' + k); if (!w || force) { fresh.push(k); continue; }
+      waits.push(w);
+      const j = ocrJobs.findIndex(j => j.id === id && j.keys.includes(k)); if (j > 0) ocrJobs.unshift(...ocrJobs.splice(j, 1));   // 기다리는 쪽이 든 일을 앞으로
+    }
+    if (fresh.length) {
+      // 쪽마다 따로 기다린다: 지우려는 쪽이 읽히면 나머지를 기다리지 않고 바로
+      const job = { id, keys: fresh, title: p.title, sig: { cancelled: false }, done: 0, res: new Map() };
+      for (const k of fresh) { const pr = new Promise(res => job.res.set(k, res)); ocrPend.set(id + '|' + k, pr); waits.push(pr); }
+      ocrJobs.push(job); pumpOcr(); NS.Lib?.refreshEp?.(); NS.Viewer?.syncFin?.();
+    }
+    return (await Promise.all(waits)).every(Boolean);
+  })();
 }
-function replaceInto(o, r){
-  const { toast, fmt } = api, p = api.state().proj;
-  if (p?.id !== o.ocrInto.id) { toast(L('화가 열려 있지 않습니다.', 'The episode is no longer open.'), 'err'); return; }
-  const sc = p.scan, pgs = o.ocrInto.pgs.slice(0, r.done), redo = new Set(pgs);
-  r.pages.forEach(pg => { pg.no = o.ocrInto.pgs[pg.no - 1]; });
-  const res = NS.Manga.toProject(r.pages);
+async function pumpOcr(){
+  if (ocrNow) return;
+  while (ocrJobs.length) {
+    const job = ocrNow = ocrJobs.shift(); let ok = false;
+    try { ok = await runOcrJob(job); } catch (e) { if (!job.sig.cancelled && e?.message !== 'CANCELLED') api.toast(api.esc(e?.message || String(e)), 'err', 9000); }
+    for (const k of job.keys) { ocrPend.delete(job.id + '|' + k); job.res.get(k)?.(false); }   // 못 읽은 쪽 (읽은 쪽은 이미 true 로 끝남)
+    ocrNow = null;
+    NS.Viewer?.syncFin?.(); NS.Lib?.refreshEp?.();
+  }
+  chip();
+}
+async function runOcrJob(job){
+  const p = await entryOf(job.id), sc = p?.scan; if (!sc) return false;
+  const files = job.keys.map(k => sc.files[idxOf(sc, k)]).filter(Boolean); if (files.length !== job.keys.length) return false;
+  const urls = await NS.Manga.ensureModels(['ocr'], L('글자를 인식해야 대사를 지우고 번역할 수 있습니다. 만화 모델이 필요합니다.', 'Comic models are needed to read the dialogue.'));
+  if (!urls) return false;
+  chip();
+  const src = imageSource(files.map(f => async () => new Blob([(await api.Native.readPath(f)).data])));
+  try {
+    await NS.Manga.recognize(src, { lang: p.srcLang, rtl: !!sc.rtl, pages: files.map((_, i) => i + 1), urls, signal: job.sig,
+      onProgress: (n) => { job.done = n; chip(); },
+      onPage: async pg => { const k = job.keys[pg.no - 1]; await applyOcr(job.id, k, pg); ocrPend.delete(job.id + '|' + k); job.res.get(k)?.(true); job.res.delete(k); } });
+  } finally { src.close(); }
+  return !job.sig.cancelled;
+}
+// 아래쪽 작은 표시: 인식 중 n / N · 취소
+function chip(){
+  const job = ocrNow;
+  if (!job) { ocrChip?.remove(); ocrChip = null; return; }
+  if (!ocrChip) {
+    ocrChip = document.createElement('div'); ocrChip.id = 'ocrChip';
+    ocrChip.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:999px;background:var(--card,#fff);color:var(--ink,#222);box-shadow:0 4px 18px rgba(0,0,0,.18);font-size:13px';
+    ocrChip.innerHTML = '<span class="oc-t"></span><button class="btn line" style="padding:2px 10px;font-size:12px">' + L('취소', 'Cancel') + '</button>';
+    ocrChip.querySelector('button').onclick = () => { if (ocrNow) ocrNow.sig.cancelled = true; ocrJobs.splice(0).forEach(j => { j.sig.cancelled = true; for (const k of j.keys) { ocrPend.delete(j.id + '|' + k); j.res.get(k)?.(false); } }); };
+    document.body.append(ocrChip);
+  }
+  const more = ocrJobs.reduce((n, j) => n + j.keys.length, 0);
+  ocrChip.querySelector('.oc-t').textContent = `🔍 ${L('글자 인식 중', 'Reading text')} · ${job.title || ''} ${job.done} / ${job.keys.length}${L('쪽', '')}${more ? ` (+${more})` : ''}`;
+}
+// 한 쪽 결과 넣기: 열린 화면 바로, 아니면 기록에
+async function applyOcr(id, key, page){
+  const open = api.state().proj?.id === id ? api.state().proj : null;
+  const p = open || await api.readEntry(id); if (!p?.scan) return;
+  const i = idxOf(p.scan, key); if (i < 0) return;            // 읽는 사이 뺀 쪽
+  page.no = i + 1;
+  const n = mergeOcr(p, [i + 1], [page]);
+  if (open) {
+    if (api.state().proj !== open) return;
+    api.touch(); api.render?.();
+    if (NS.Viewer?.isOpen?.() && NS.Viewer._state?.().page === i + 1) NS.Viewer.reload(i + 1); else NS.Viewer?.syncErase?.();
+  } else await api.updateEntry(id, { segs: p.segs, scan: p.scan });
+  NS.Lib?.refreshEp?.();
+  return n;
+}
+// 읽은 쪽들을 프로젝트에 넣는다 (그 쪽의 예전 말풍선은 바꾸고, 직접 만든 글상자는 그대로). 넣은 말풍선 수
+function mergeOcr(p, pgs, rpages){
+  const sc = p.scan, redo = new Set(pgs);
+  const res = NS.Manga.toProject(rpages);
   const keepSeg = x => !x.ln || x.free || !redo.has(sc.L[x.ln[0]]?.[0]);
   const keepSegs = p.segs.filter(keepSeg), usedL = new Set();
   keepSegs.forEach(x => { if (x.ln) for (let j = x.ln[0]; j <= x.ln[1]; j++) usedL.add(j); });
@@ -590,12 +658,22 @@ function replaceInto(o, r){
   p.segs.splice(0, p.segs.length, ...segs);
   sc.done = sc.done || sc.files.map(() => true);
   pgs.forEach(pg => { sc.done[pg - 1] = true; });
-  api.touch(); api.render?.();
-  if (NS.Viewer?.isOpen?.()) NS.Viewer.reload(pgs[0]);
-  NS.Lib?.refreshEp?.();
-  toast(L(`${fmt(pgs.length)}쪽 글자 인식 · 말풍선 ${fmt(res.segs.length)}개`, `Recognized ${fmt(pgs.length)} page(s) · ${fmt(res.segs.length)} bubbles`), 'ok', 5000);
-  return true;
+  return res.segs.length;
 }
+// 다시 인식 (번역이 있으면 묻는다)
+async function ocrPages(id, pgs){
+  const p = await entryOf(id), sc = p?.scan; if (!sc) return;
+  if (sc.kind !== 'img') return api.toast(L('그림으로 만든 화에서만 됩니다.', 'Only for comics made from images.'), 'err');
+  pgs = [...new Set(pgs)].filter(pg => pg >= 1 && pg <= sc.files.length).sort((a, b) => a - b);
+  if (!pgs.length) return;
+  const pgOf = x => x.ln && sc.L[x.ln[0]]?.[0];
+  const tr = pgs.filter(pg => p.segs.some(x => !x.free && pgOf(x) === pg && (x.t || '').trim()));
+  if (tr.length && !await api.confirmBox(L('다시 글자 인식', 'Recognize again'), L(`${tr.map(n => String(n).padStart(3, '0')).join(', ')}쪽에는 번역한 말풍선이 있습니다. 다시 읽으면 그 쪽의 말풍선과 번역이 새로 읽은 것으로 바뀝니다. 계속할까요?`, `Pages ${tr.join(', ')} already have translations. Recognizing again replaces their bubbles. Continue?`), L('다시 읽기', 'Recognize'), true)) return;
+  const ok = await autoOcr(id, pgs, { force: true });
+  if (ok) api.toast(L(`${pgs.length}쪽을 다시 읽었습니다.`, `Read ${pgs.length} page(s) again.`), 'ok', 4000);
+  return ok;
+}
+const ocrBusy = id => { for (const k of ocrPend.keys()) if (k.startsWith(id + '|')) return true; return false; };
 // 만화 서재: 있는 화 뒤에 쪽(그림) 이어 붙이기 — 그 화의 언어·읽는 순서 그대로 새 쪽만 읽어 덧붙인다
 async function appendPages(id, files){
   await api.openLib(id);
@@ -674,7 +752,6 @@ async function run(files, kind, src, o){
   finished = true; m.close();
   if (signal.cancelled) return;
 
-  if (o.ocrInto) return replaceInto(o, r);
   if (o.appendTo) return mergeInto(o, files, r);
   res = manga ? NS.Manga.toProject(r.pages) : pagesToText(r.pages, { vertical: r.vertical, lang: o.lang, dropEdges: o.dropEdges, dropSmall: o.dropSmall });
   if (!res.text.trim()) { toast(manga ? L('글자를 찾지 못했습니다. 원문 언어가 맞는지 확인해 주세요.', 'No text was found. Check the source language.') : L('글자를 찾지 못했습니다. 원문 언어와 글 방향이 맞는지 확인해 주세요.', 'No text was found. Check the source language and text direction.'), 'err', 7000); return; }
@@ -728,7 +805,7 @@ const NS = window.DuetOCR = {
   // 추가 파일(ocr-manga.js · ocr-viewer.js)과 나눠 쓰는 것
   _api: () => api,
   _tess: { codes: TESS_LANG, makeWorker },
-  _pickNew: pickNew, _addOnly: addOnly, _appendOnly: appendOnly, _ocrPages: ocrPages, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _pdfImages: pdfImages, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
+  _pickNew: pickNew, _addOnly: addOnly, _appendOnly: appendOnly, _ocrPages: ocrPages, _autoOcr: autoOcr, _ocrBusy: ocrBusy, _quickRun: quickRun, _tok: () => 't' + Math.random().toString(36).slice(2, 10), _appendPages: appendPages, _pdfSource: pdfSource, _pdfImages: pdfImages, _imageSource: imageSource, _IMG_EXT: IMG_EXT,
   _source: sourceOf, _held: held, _pickFiles: pickFiles, _prefs: prefs, _setPrefs: setPrefs, _isPdf: isPdf, _natural: natural,
   // 화면 없이 쓰는 부분 (테스트용)
   _recognizePdf: async (a, buf, opts) => { api ||= a; const src = await pdfSource(buf); try { return await recognizeBook(src, opts); } finally { src.close(); } },

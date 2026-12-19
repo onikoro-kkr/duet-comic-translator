@@ -340,7 +340,8 @@ function syncOcrBtn(){
   { const e = $('#svErasePg', el); if (e) { const on = isManga() && isErased(page); e.hidden = !(isManga() && NS.Lib?.setErasePages); e.classList.toggle('on', on);
       e.textContent = on ? L('↺ 대사 되살리기', '↺ Restore dialogue') : L('🧽 대사 지우기', '🧽 Erase dialogue');
       e.title = on ? L('이 쪽의 지운 대사를 원본대로 되돌립니다 (Ctrl+Z로도 됩니다)', 'Bring back the original dialogue on this page') : L('이 쪽 말풍선의 원래 대사만 지웁니다 (글자 인식이 안 됐으면 먼저 읽습니다). 번역은 넣지 않으니 직접 쓰거나 ‘AI 번역해서 넣기’를 누르세요.', 'Erase only the original dialogue on this page (recognizing first if needed). Nothing is placed — type it yourself or use “AI translate & place”.'); } }
-    b.textContent = undone ? L('🔍 이 쪽 글자 인식', '🔍 Recognize this page') : L('🔍 다시 인식', '🔍 Re-recognize');
+    const busy = undone && NS._ocrBusy?.(proj()?.id); b.disabled = !!busy;
+    b.textContent = busy ? L('🔍 글자 읽는 중…', '🔍 Reading…') : undone ? L('🔍 이 쪽 글자 인식', '🔍 Recognize this page') : L('🔍 다시 인식', '🔍 Re-recognize');
     b.title = undone ? L('이 쪽은 아직 글자를 읽지 않았습니다. 누르면 이 쪽의 말풍선을 읽습니다.', 'This page has not been read yet.') : L('이 쪽의 말풍선을 다시 읽습니다 (번역이 있으면 묻습니다)', 'Read this page again');
 }
 function layout(redraw){

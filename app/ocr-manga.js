@@ -173,7 +173,9 @@ async function recognize(src, opts){
         else for (const b of blocks) if (b.conf < 0.4) b.text = '';                                   // manga-ocr 가 자신 없어 하는 덩어리(그림을 잘못 잡은 것)
         blocks = order(blocks.filter(b => (b.text || '').trim()), !!opts.rtl, panels);
         if (opts.debug) (opts.debug.panels ||= []).push(panels.map(p => p.map(Math.round)));
-        out.push({ no, w: c.width, h: c.height, blocks });
+        const one = { no, w: c.width, h: c.height, blocks };
+        out.push(one);
+        if (opts.onPage) try { await opts.onPage(one); } catch (e) { console.error(e); }   // 한 쪽씩 바로 넣는다 (뒤에서 인식할 때)
       } finally { c.width = c.height = 0; }
       opts.onProgress?.(out.length, opts.pages.length, 'ocr', ep);
     }
